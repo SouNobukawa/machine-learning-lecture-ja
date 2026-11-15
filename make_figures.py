@@ -2932,6 +2932,254 @@ def fig_sigmoid():
     save(fig, "ch8_sigmoid")
 
 
+# ---------------------------------------------------------------- chapter 9
+def _npdf(x, m, v):
+    return np.exp(-(x - m) ** 2 / (2 * v)) / np.sqrt(2 * np.pi * v)
+
+
+def fig_noise_model():
+    """Linear regression as a probabilistic model; the noise distribution decides the loss."""
+    rng = np.random.default_rng(5)
+    w0, w1, s = 0.6, 0.7, 0.45
+    x = rng.uniform(0.2, 4.8, 22); y = w0 + w1 * x + rng.normal(0, s, x.size)
+    fig, axes = plt.subplots(1, 3, figsize=(9.6, 3.0), gridspec_kw={"width_ratios": [1.35, 1, 1]})
+    ax = axes[0]
+    xs = np.linspace(0, 5.6, 100)
+    ax.plot(xs, w0 + w1 * xs, color=NAVY, lw=1.8, label=r"平均 $\boldsymbol{w}^\top\tilde{\boldsymbol{x}}$（直線）")
+    ax.scatter(x, y, s=16, color=INK_T, zorder=5, label="観測データ $(x_i, y_i)$")
+    for k, xc in enumerate([1.0, 2.6, 4.2]):
+        yy = np.linspace(-3 * s, 3 * s, 200); mu = w0 + w1 * xc
+        dens = _npdf(yy, 0, s ** 2) * 0.85
+        ax.fill_betweenx(mu + yy, xc, xc + dens, color=RED, alpha=0.25, lw=0)
+        ax.plot(xc + dens, mu + yy, color=RED, lw=1.2, label=r"$y$ の密度 $\mathcal{N}(y \mid \boldsymbol{w}^\top\tilde{\boldsymbol{x}}, \sigma^2)$" if k == 0 else None)
+        ax.plot([xc, xc], [mu - 3 * s, mu + 3 * s], color=RED, lw=0.6)
+    xc, mu = 4.2, w0 + w1 * 4.2
+    ax.annotate("", xy=(xc - 0.12, mu + s), xytext=(xc - 0.12, mu), arrowprops=dict(arrowstyle="<->", color=INK_T, lw=0.8))
+    ax.text(xc - 0.2, mu + s / 2, r"$\sigma$", fontsize=9, ha="right", va="center")
+    ax.text(0.15, 4.9, "同じ $x$ でも $y$ は毎回ばらつく。\nばらつき方（山の幅 $\\sigma$）は\nどの $x$ でも同じと仮定する", fontsize=7.5, va="top")
+    ax.set_xlim(0, 5.6); ax.set_ylim(-0.6, 5.0); ax.set_xlabel("$x$"); ax.set_ylabel("$y$")
+    ax.set_title("線形回帰の確率モデル $y = \\boldsymbol{w}^\\top\\tilde{\\boldsymbol{x}} + \\varepsilon$", fontsize=9.5)
+    ax.legend(fontsize=7, loc="lower right")
+    r = np.linspace(-3.2, 3.2, 600); bb = 1 / np.sqrt(2)
+    ax = axes[1]
+    ax.plot(r, _npdf(r, 0, 1), color=NAVY, lw=1.8, label=r"正規分布 $\mathcal{N}(0, 1)$")
+    ax.plot(r, np.exp(-np.abs(r) / bb) / (2 * bb), color=RED, lw=1.8, ls="--", label=r"ラプラス分布（分散 $1$）")
+    ax.annotate("裾が重い：\n大きな外れも\n起こりうる", xy=(2.6, 0.02), xytext=(1.25, 0.33), fontsize=7.5, color=RED,
+                arrowprops=dict(arrowstyle="->", color=RED, lw=0.8))
+    ax.set_title("ノイズ $\\varepsilon$ の分布の仮定", fontsize=9.5); ax.set_xlabel("ノイズ $\\varepsilon$（＝残差 $y - \\boldsymbol{w}^\\top\\tilde{\\boldsymbol{x}}$）"); ax.set_ylabel("密度")
+    ax.set_ylim(0, 0.95); ax.legend(fontsize=7, loc="upper left")
+    ax = axes[2]
+    ax.plot(r, r ** 2 / 2, color=NAVY, lw=1.8, label=r"正規分布 → 二乗誤差 $\varepsilon^2/(2\sigma^2)$")
+    ax.plot(r, np.abs(r) / bb, color=RED, lw=1.8, ls="--", label=r"ラプラス分布 → 絶対誤差 $|\varepsilon|/b$")
+    ax.set_title("負の対数密度（定数を除く）＝損失", fontsize=9.5); ax.set_xlabel("残差 $\\varepsilon$"); ax.set_ylabel("1件あたりの損失")
+    ax.set_ylim(0, 6.2); ax.legend(fontsize=7, loc="upper center")
+    save(fig, "ch9_noise_model")
+
+
+def fig_prior_post_1d():
+    """One-parameter model y = w x + noise: prior x likelihood = posterior, for three settings."""
+    x = np.array([1.0, 2.0]); y = np.array([1.0, 3.0]); s2 = 1.0
+    w = np.linspace(-1.2, 2.8, 800)
+    cases = [("(a) $\\tau^2 = 1$（$\\lambda = 1$）、データ2件", 1.0, 1),
+             ("(b) 強い事前分布 $\\tau^2 = 0.1$（$\\lambda = 10$）", 0.1, 1),
+             ("(c) $\\tau^2 = 1$ のままデータ8件", 1.0, 4)]
+    fig, axes = plt.subplots(1, 3, figsize=(10.0, 3.1), sharex=True, sharey=True)
+    for ax, (title, tau2, rep) in zip(axes, cases):
+        d = rep * (x @ x); b = rep * (x @ y); ols = b / d; lam = s2 / tau2
+        mp = b / (d + lam); pv = s2 / (d + lam)
+        ax.plot(w, _npdf(w, 0, tau2), color=GRAY, lw=1.4, ls="--", label=r"事前分布 $\mathcal{N}(0, \tau^2)$")
+        ax.plot(w, _npdf(w, ols, s2 / d), color=RED, lw=1.4, ls=":", label="尤度（面積 1 に正規化して表示）")
+        ax.plot(w, _npdf(w, mp, pv), color=NAVY, lw=1.9, label="事後分布")
+        ax.axvline(ols, color=RED, lw=0.8, ls=":"); ax.axvline(mp, color=NAVY, lw=0.9, ls="--"); ax.axvline(0, color=GRAY, lw=0.6)
+        top = 1.95
+        ax.text(ols + 0.04, top, f"最尤 {ols:.2f}", color=RED, fontsize=7.5, va="top", ha="left")
+        ax.text(mp - 0.04, top, f"MAP {mp:.2f}", color=NAVY, fontsize=7.5, va="top", ha="right")
+        ax.text(2.75, 1.72, f"精度：事前 {1 / tau2:g}\n　　　データ {d / s2:g}\n　　　事後 {1 / tau2 + d / s2:g}\n縮小率 {d / (d + lam):.2f}", fontsize=7.5, va="top", ha="right")
+        ax.set_title(title, fontsize=9.5); ax.set_xlabel("$w$"); ax.set_ylim(0, 2.0); ax.set_xlim(-1.2, 2.8)
+    axes[0].set_ylabel("密度")
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="lower center", ncol=3, fontsize=8, bbox_to_anchor=(0.5, -0.07), frameon=False)
+    save(fig, "ch9_prior_post_1d")
+
+
+def fig_map_contour():
+    """Toy example A in the parameter plane: likelihood ellipses, prior circles, MAP point, posterior."""
+    X, y = _toyA(); G, b = X.T @ X, X.T @ y
+    w_star = np.linalg.solve(G, b); lam = 1.0
+    S = np.linalg.inv(G + lam * np.eye(2)); w_map = S @ b
+    g0 = np.linspace(-1.3, 2.3, 400); g1 = np.linspace(-1.3, 2.0, 400); W0, W1 = np.meshgrid(g0, g1)
+    E = sum((y[k] - X[k, 0] * W0 - X[k, 1] * W1) ** 2 for k in range(3))
+    R = W0 ** 2 + W1 ** 2
+    fig, axes = plt.subplots(1, 3, figsize=(10.2, 3.5))
+    ax = axes[0]
+    ax.contour(W0, W1, E, levels=[0.4, 1.0, 2.2, 4.0, 6.5, 10], colors=RED, linewidths=0.8)
+    ax.scatter(*w_star, s=40, color=RED, zorder=6); ax.text(w_star[0] + 0.08, w_star[1] - 0.2, "最尤推定 $\\boldsymbol{w}^*$\n（尤度の頂上）", fontsize=7.5, color=RED, va="top", bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
+    ax.set_title("尤度 $p(D \\mid \\boldsymbol{w})$ の等高線\n$-\\log$ は $\\|\\boldsymbol{y} - \\boldsymbol{X}\\boldsymbol{w}\\|^2 / (2\\sigma^2)$", fontsize=9)
+    ax = axes[1]
+    ax.contour(W0, W1, R, levels=[0.25, 1.0, 2.25, 4.0], colors=GREEN, linewidths=0.9, linestyles="--")
+    ax.scatter(0, 0, s=40, color=GREEN, zorder=6); ax.text(0.08, -0.1, "事前分布の頂上 $\\boldsymbol{0}$", fontsize=7.5, color=GREEN, va="top", bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
+    ax.set_title("事前分布 $p(\\boldsymbol{w}) = \\mathcal{N}(\\boldsymbol{0}, \\tau^2\\boldsymbol{I})$ の等高線\n$-\\log$ は $\\|\\boldsymbol{w}\\|^2 / (2\\tau^2)$", fontsize=9)
+    ax = axes[2]
+    D0, D1 = W0 - w_map[0], W1 - w_map[1]; P = np.linalg.inv(S)
+    Q = P[0, 0] * D0 ** 2 + 2 * P[0, 1] * D0 * D1 + P[1, 1] * D1 ** 2
+    ax.contourf(W0, W1, Q, levels=[0, 1, 4, 9], colors=[NAVY], alpha=0.0)
+    for lev, al in [(9, 0.10), (4, 0.18), (1, 0.30)]:
+        ax.contourf(W0, W1, Q, levels=[0, lev], colors=[NAVY], alpha=al)
+    ax.contour(W0, W1, Q, levels=[1, 4, 9], colors=NAVY, linewidths=0.9)
+    lams = np.concatenate([[0.0], np.logspace(-2, 3, 200)])
+    path = np.array([np.linalg.solve(G + l * np.eye(2), b) for l in lams])
+    ax.plot(path[:, 0], path[:, 1], color=GRAY, lw=1.0, ls="-.")
+    ax.scatter(*w_star, s=30, color=RED, zorder=6); ax.text(w_star[0] + 0.08, w_star[1] - 0.05, "$\\boldsymbol{w}^*$", fontsize=8.5, color=RED, va="top")
+    ax.scatter(0, 0, s=30, color=GREEN, zorder=6); ax.text(-0.1, -0.1, "$\\boldsymbol{0}$", fontsize=8.5, color=GREEN, va="top", ha="right")
+    ax.scatter(*w_map, s=46, color=NAVY, zorder=7, edgecolor="white"); ax.annotate("MAP推定 $(0.8, 0.6)$\n＝ $\\lambda = 1$ のリッジ解", xy=w_map, xytext=(-1.22, 1.9), fontsize=7.5, color=NAVY, va="top", bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85),
+                                                                                  arrowprops=dict(arrowstyle="->", color=NAVY, lw=0.8))
+    ax.text(2.25, -1.25, "一点鎖線：$\\tau$ を変えたときの\nMAP推定の軌跡（リッジ解の軌跡）", fontsize=7, ha="right", va="bottom", color=INK_T, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
+    ax.set_title("事後分布 $\\propto$ 尤度 $\\times$ 事前分布（$\\sigma^2 = \\tau^2 = 1$）\n濃い順に 1, 2, 3 標準偏差の楕円", fontsize=9)
+    for ax in axes:
+        ax.set_aspect("equal"); ax.grid(False); ax.set_xlabel("$w_0$"); ax.set_ylabel("$w_1$")
+        ax.axhline(0, color=GRAY, lw=0.4); ax.axvline(0, color=GRAY, lw=0.4)
+        ax.set_xlim(-1.3, 2.3); ax.set_ylim(-1.3, 2.0)
+    save(fig, "ch9_map_contour")
+
+
+def fig_priors():
+    """Gaussian prior <-> L2 penalty, Laplace prior <-> L1 penalty."""
+    w = np.linspace(-3.2, 3.2, 800); bb = 1 / np.sqrt(2)
+    fig, axes = plt.subplots(1, 4, figsize=(10.6, 2.9), gridspec_kw={"width_ratios": [1.15, 1.15, 1, 1]})
+    ax = axes[0]
+    ax.plot(w, _npdf(w, 0, 1), color=NAVY, lw=1.8, label=r"正規分布 $\propto e^{-w^2/(2\tau^2)}$")
+    ax.plot(w, np.exp(-np.abs(w) / bb) / (2 * bb), color=RED, lw=1.8, ls="--", label=r"ラプラス分布 $\propto e^{-|w|/b}$")
+    ax.annotate("$0$ で尖る", xy=(0, 0.707), xytext=(0.9, 0.72), fontsize=7.5, color=RED, va="center", arrowprops=dict(arrowstyle="->", color=RED, lw=0.8))
+    ax.set_title("事前分布 $p(w)$（どちらも分散 $1$）", fontsize=9.5); ax.set_xlabel("$w$"); ax.set_ylabel("密度"); ax.set_ylim(0, 1.05); ax.legend(fontsize=6.8, loc="upper left")
+    ax = axes[1]
+    ax.plot(w, w ** 2 / 2, color=NAVY, lw=1.8, label=r"$w^2/(2\tau^2)$：L2 罰則")
+    ax.plot(w, np.abs(w) / bb, color=RED, lw=1.8, ls="--", label=r"$|w|/b$：L1 罰則")
+    ax.annotate("$0$ の近くでも傾きが\n一定（$0$ へ押し続ける）", xy=(0.7, 1.0), xytext=(0.3, 3.45), fontsize=6.5, color=RED, ha="center", arrowprops=dict(arrowstyle="->", color=RED, lw=0.8))
+    ax.annotate("$0$ 付近は平ら\n（力が弱まる）", xy=(-0.4, 0.08), xytext=(-0.3, 1.6), fontsize=6.3, color=NAVY, ha="center", arrowprops=dict(arrowstyle="->", color=NAVY, lw=0.8))
+    ax.set_title("罰則 $-\\log p(w)$（定数を除く）", fontsize=9.5); ax.set_xlabel("$w$"); ax.set_ylabel("罰則"); ax.set_ylim(0, 5.6); ax.legend(fontsize=6.8, loc="upper center")
+    g = np.linspace(-2.4, 2.4, 300); W1, W2 = np.meshgrid(g, g)
+    for ax, Z, c, title in ((axes[2], W1 ** 2 + W2 ** 2, NAVY, "正規分布の事前分布\n等高線は円（$\\|\\boldsymbol{w}\\|_2 = $ 一定）"),
+                            (axes[3], (np.abs(W1) + np.abs(W2)) ** 2, RED, "ラプラス分布の事前分布\n等高線はひし形（$\\|\\boldsymbol{w}\\|_1 = $ 一定）")):
+        ax.contour(W1, W2, Z, levels=[0.25, 1.0, 2.25, 4.0], colors=c, linewidths=1.0)
+        ax.scatter(0, 0, s=18, color=c); ax.set_aspect("equal"); ax.grid(False)
+        ax.axhline(0, color=GRAY, lw=0.4); ax.axvline(0, color=GRAY, lw=0.4)
+        ax.set_xlabel("$w_1$"); ax.set_ylabel("$w_2$"); ax.set_title(title, fontsize=8.5)
+    save(fig, "ch9_priors")
+
+
+def fig_logistic_map():
+    """Linearly separable data: the ML weight of logistic regression diverges; a Gaussian prior stops it."""
+    xs = np.array([-2.0, -1.0, 1.0, 2.0]); ys = np.array([0.0, 0.0, 1.0, 1.0]); tau2 = 4.0
+    nll = lambda w: -np.sum(ys * np.log(_sigmoid(w * xs)) + (1 - ys) * np.log(1 - _sigmoid(w * xs)))
+    grad = lambda w: np.sum((_sigmoid(w * xs) - ys) * xs)
+    wg = np.linspace(0, 8, 400); L = np.array([nll(v) for v in wg]); Pn = wg ** 2 / (2 * tau2)
+    w_map = wg[np.argmin(L + Pn)]
+    lo, hi = 0.0, 8.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if grad(mid) + mid / tau2 < 0 else (lo, mid)
+    w_map = (lo + hi) / 2
+    fig, axes = plt.subplots(1, 3, figsize=(10.0, 3.0))
+    ax = axes[0]; xx = np.linspace(-3, 3, 400)
+    for wv, al in [(1, 0.35), (3, 0.6), (10, 1.0)]:
+        ax.plot(xx, _sigmoid(wv * xx), color=RED, lw=1.3, alpha=al, label=f"尤度を上げる途中 $w = {wv}$")
+    ax.plot(xx, _sigmoid(w_map * xx), color=NAVY, lw=2.0, ls="--", label=f"MAP推定 $w = {w_map:.2f}$")
+    ax.scatter(xs[ys == 0], ys[ys == 0], s=40, color=BLUE, zorder=6, label="$y = 0$ のデータ")
+    ax.scatter(xs[ys == 1], ys[ys == 1], s=40, color=RED, zorder=6, marker="s", label="$y = 1$ のデータ")
+    ax.set_title("完全に分離できるデータ", fontsize=9.5); ax.set_xlabel("$x$"); ax.set_ylabel("$P(y = 1 \\mid x) = \\sigma(wx)$"); ax.set_ylim(-0.06, 1.06); ax.set_xlim(-3.1, 6.6)
+    ax.legend(fontsize=6.3, loc="lower right")
+    ax = axes[1]
+    ax.plot(wg, L, color=RED, lw=1.6, label="損失：負の対数尤度（交差エントロピー）")
+    ax.plot(wg, Pn, color=GREEN, lw=1.4, ls="--", label="罰則：$w^2 / (2\\tau^2)$（$\\tau^2 = 4$）")
+    ax.plot(wg, L + Pn, color=NAVY, lw=1.9, label="損失＋罰則（負の対数事後確率）")
+    ax.scatter([w_map], [nll(w_map) + w_map ** 2 / (2 * tau2)], s=40, color=NAVY, zorder=6)
+    ax.annotate(f"最小点 $w = {w_map:.2f}$", xy=(w_map, nll(w_map) + w_map ** 2 / (2 * tau2)), xytext=(4.5, 1.05), fontsize=7.5, color=NAVY, arrowprops=dict(arrowstyle="->", color=NAVY, lw=0.8))
+    ax.annotate("損失は $w \\to \\infty$ で $0$ に近づき続け、\n最小点がない", xy=(7.3, 0.02), xytext=(4.0, 0.42), fontsize=7, color=RED, arrowprops=dict(arrowstyle="->", color=RED, lw=0.8))
+    ax.set_title("目的関数を $w$ の関数として見る", fontsize=9.5); ax.set_xlabel("$w$"); ax.set_ylabel("値"); ax.set_ylim(0, 4.2); ax.set_xlim(0, 8)
+    ax.legend(fontsize=6.6, loc="upper center")
+    ax = axes[2]
+    T = 20000; eta = 0.1; tr_ml = np.zeros(T + 1); tr_map = np.zeros(T + 1)
+    for t in range(T):
+        tr_ml[t + 1] = tr_ml[t] - eta * grad(tr_ml[t])
+        tr_map[t + 1] = tr_map[t] - eta * (grad(tr_map[t]) + tr_map[t] / tau2)
+    tt = np.arange(1, T + 1)
+    ax.semilogx(tt, tr_ml[1:], color=RED, lw=1.6, label="最尤推定（罰則なし）：増え続ける")
+    ax.semilogx(tt, tr_map[1:], color=NAVY, lw=1.9, ls="--", label=f"MAP推定：${w_map:.2f}$ に収束")
+    ax.set_title("勾配降下法での $w$ の推移（$\\eta = 0.1$）", fontsize=9.5); ax.set_xlabel("反復回数 $t$（対数目盛）"); ax.set_ylabel("$w$")
+    ax.legend(fontsize=7, loc="upper left")
+    save(fig, "ch9_logistic_map")
+
+
+def fig_bayes_linreg():
+    """Bayesian linear regression: the posterior over (w0, w1) shrinks and the predictive band narrows as data arrive."""
+    rng = np.random.default_rng(12)
+    w_true = np.array([-0.3, 0.5]); s2 = 0.2 ** 2; tau2 = 0.5
+    xall = rng.uniform(-1, 1, 20); yall = w_true[0] + w_true[1] * xall + rng.normal(0, np.sqrt(s2), xall.size)
+    g = np.linspace(-1.0, 1.0, 240); W0, W1 = np.meshgrid(g, g)
+    xs = np.linspace(-1.6, 1.6, 200); Phi = np.stack([np.ones_like(xs), xs], 1)
+    fig, axes = plt.subplots(2, 4, figsize=(10.8, 5.5))
+    for col, n in enumerate([0, 1, 4, 20]):
+        X = np.stack([np.ones(n), xall[:n]], 1); y = yall[:n]
+        P = X.T @ X / s2 + np.eye(2) / tau2; S = np.linalg.inv(P); m = S @ X.T @ y / s2
+        D0, D1 = W0 - m[0], W1 - m[1]
+        Q = P[0, 0] * D0 ** 2 + 2 * P[0, 1] * D0 * D1 + P[1, 1] * D1 ** 2
+        ax = axes[0, col]
+        for lev, al in [(9, 0.10), (4, 0.18), (1, 0.32)]:
+            ax.contourf(W0, W1, Q, levels=[0, lev], colors=[NAVY], alpha=al)
+        ax.contour(W0, W1, Q, levels=[1, 4, 9], colors=NAVY, linewidths=0.7)
+        ax.scatter(*w_true, marker="+", s=90, color=RED, zorder=6, linewidths=1.6, label="真の値" if col == 0 else None)
+        ax.scatter(*m, s=22, color=NAVY, zorder=7, edgecolor="white", label="平均（MAP推定）" if col == 0 else None)
+        ax.set_xlim(-1, 1); ax.set_ylim(-1, 1); ax.set_aspect("equal"); ax.grid(alpha=0.25)
+        ax.set_xlabel("$w_0$"); ax.set_ylabel("$w_1$")
+        ax.set_title(("事前分布（データなし）" if n == 0 else f"データ {n} 件を見たあとの事後分布"), fontsize=9)
+        ax = axes[1, col]
+        mean = Phi @ m; sd = np.sqrt(s2 + np.einsum("ij,jk,ik->i", Phi, S, Phi))
+        ax.fill_between(xs, mean - 2 * sd, mean + 2 * sd, color=NAVY, alpha=0.13, lw=0, label="予測分布の $\\pm 2$ 標準偏差" if col == 0 else None)
+        for k, ws in enumerate(rng.multivariate_normal(m, S, 8)):
+            ax.plot(xs, Phi @ ws, color=BLUE, lw=0.7, alpha=0.7, label="事後分布から引いた $\\boldsymbol{w}$ の直線" if (col == 0 and k == 0) else None)
+        ax.plot(xs, mean, color=NAVY, lw=1.8, label="予測の平均（MAP推定の直線）" if col == 0 else None)
+        ax.plot(xs, Phi @ w_true, color=RED, lw=1.0, ls="--", label="真の直線" if col == 0 else None)
+        if n:
+            ax.scatter(xall[:n], y, s=16, color=INK_T, zorder=6, label="データ" if col == 1 else None)
+        ax.axvspan(-1.6, -1, color=GRAY, alpha=0.08, lw=0); ax.axvspan(1, 1.6, color=GRAY, alpha=0.08, lw=0)
+        ax.set_xlim(-1.6, 1.6); ax.set_ylim(-2.3, 2.3); ax.grid(alpha=0.25); ax.set_xlabel("$x$"); ax.set_ylabel("$y$")
+        ax.set_title("予測" if n == 0 else f"予測（$N = {n}$）", fontsize=9)
+    axes[0, 0].legend(fontsize=6.8, loc="lower left")
+    axes[1, 0].legend(fontsize=6.2, loc="upper center")
+    axes[1, 1].legend(fontsize=6.8, loc="upper left")
+    axes[1, 3].text(1.55, -2.2, "灰色の帯：データのない範囲\n（外へ行くほど帯が広がる）", fontsize=6.8, ha="right", va="bottom")
+    save(fig, "ch9_bayes_linreg")
+
+
+def fig_freq_bayes():
+    """What is random? Frequentist: the estimate over repeated data sets. Bayesian: the parameter given one data set."""
+    rng = np.random.default_rng(2)
+    x = np.array([1.0, 2.0]); d = x @ x; s2 = 1.0; lam = 1.0; w_true = 1.0
+    eps = rng.normal(0, 1, (20000, 2)); Y = w_true * x + eps
+    ols = Y @ x / d; ridge = Y @ x / (d + lam)
+    w = np.linspace(-1.0, 3.0, 600)
+    fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.3))
+    ax = axes[0]
+    ax.hist(ols, bins=60, range=(-1, 3), density=True, color=RED, alpha=0.22)
+    ax.hist(ridge, bins=60, range=(-1, 3), density=True, color=NAVY, alpha=0.25)
+    ax.plot(w, _npdf(w, w_true, s2 / d), color=RED, lw=1.5, label="最小二乗法 $\\hat{w}$：平均 $1$、分散 $\\sigma^2/d = 0.20$")
+    ax.plot(w, _npdf(w, d / (d + lam) * w_true, s2 * d / (d + lam) ** 2), color=NAVY, lw=1.7, label="リッジ $\\hat{w}_\\lambda$：平均 $0.83$、分散 $0.14$")
+    ax.axvline(w_true, color=INK_T, lw=1.1); ax.annotate("真の値 $w = 1$\n（固定された定数）", xy=(w_true, 1.08), xytext=(1.75, 1.08), fontsize=7.5, va="center", arrowprops=dict(arrowstyle="->", color=INK_T, lw=0.8))
+    ax.set_title("頻度論：データを取り直すと推定値がどう散らばるか\n（2万通りのデータセットでの推定値の分布）", fontsize=9)
+    ax.set_xlabel("推定値"); ax.set_ylabel("密度"); ax.set_xlim(-1, 3); ax.set_ylim(0, 1.4); ax.legend(fontsize=6.8, loc="upper left")
+    ax = axes[1]
+    mp, pv = 7 / 6, 1 / 6; lo, hi = mp - 1.96 * np.sqrt(pv), mp + 1.96 * np.sqrt(pv)
+    mask = (w >= lo) & (w <= hi)
+    ax.fill_between(w[mask], 0, _npdf(w[mask], mp, pv), color=NAVY, alpha=0.18, label=f"95%信用区間 [{lo:.2f}, {hi:.2f}]")
+    ax.plot(w, _npdf(w, 0, 1), color=GRAY, lw=1.3, ls="--", label="事前分布 $\\mathcal{N}(0, 1)$")
+    ax.plot(w, _npdf(w, mp, pv), color=NAVY, lw=1.8, label="事後分布：平均 $1.17$、分散 $\\sigma^2/(d + \\lambda) = 0.17$")
+    ax.axvline(mp, color=NAVY, lw=0.9, ls="--")
+    ax.text(-0.95, 0.62, "観測した1組のデータ\n$\\boldsymbol{x} = (1, 2)$、$\\boldsymbol{y} = (1, 3)$\nは固定", fontsize=7.5, va="top")
+    ax.set_title("ベイズ：手元の1組のデータのもとで\nパラメータ $w$ がどこにありそうか", fontsize=9)
+    ax.set_xlabel("パラメータ $w$"); ax.set_ylabel("密度"); ax.set_xlim(-1, 3); ax.set_ylim(0, 1.4); ax.legend(fontsize=6.8, loc="upper left")
+    save(fig, "ch9_freq_bayes")
+
+
 if __name__ == "__main__":
     print("generating figures...")
     fig_fit(); fig_error_curve()
@@ -2945,3 +3193,4 @@ if __name__ == "__main__":
     fig_poly_ridge(); fig_ridge_path(); fig_rent_ridge(); fig_shrink(); fig_validation(); fig_kfold(); fig_bias_variance(); fig_constraint()
     fig_events(); fig_addition(); fig_cond_prob(); fig_total_prob(); fig_test_tree(); fig_gaussian(); fig_expectation(); fig_lln(); fig_coin_likelihood(); fig_coin_update(); fig_coin_posterior()
     fig_gen_disc(); fig_likelihood(); fig_naive_graph(); fig_spam_weights(); fig_loglik(); fig_smoothing(); fig_mle_map_bayes(); fig_gauss_nb(); fig_sigmoid()
+    fig_noise_model(); fig_prior_post_1d(); fig_map_contour(); fig_priors(); fig_logistic_map(); fig_bayes_linreg(); fig_freq_bayes()

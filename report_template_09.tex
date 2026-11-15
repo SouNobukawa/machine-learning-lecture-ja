@@ -1,0 +1,581 @@
+%=====================================================================
+% 機械学習 第9回 演習問題 提出用テンプレート
+%
+% 使い方
+%   1. 下の \学籍番号, \氏名, \提出日 を自分の情報に書き換える
+%      （\提出期限 は書き換えない）
+%   2. 各問題の「解答」枠の中に解答を書く（枠の外の問題文は変更しない）
+%   3. コンパイルして PDF を作成し、PDF を提出する
+%
+% コンパイル方法（ターミナル）
+%   uplatex report_template_09.tex && dvipdfmx report_template_09.dvi
+%
+% Overleaf を使う場合
+%   Menu > Compiler を "LaTeX" にし、プロジェクトに latexmkrc という名前の
+%   ファイルを作って次の3行を書く：
+%     $latex = 'uplatex';
+%     $dvipdf = 'dvipdfmx %O -o %D %S';
+%     $pdf_mode = 3;
+%
+% 提出期限：2026年11月23日（月）
+% ファイル名は  ML09_学籍番号.pdf  として提出すること（例：ML09_2312345.pdf）
+%=====================================================================
+\documentclass[a4paper,dvipdfmx]{jsarticle}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{ascmac}
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+\hypersetup{pdfborder={0 0 0}}
+
+%---- 提出期限（書き換えない）------------------------------------------
+\newcommand{\提出期限}{2026年11月23日（月）}
+%---- 自分の情報を書く -------------------------------------------------
+\newcommand{\学籍番号}{0000000}
+\newcommand{\氏名}{氏名を書く}
+\newcommand{\提出日}{2026年11月23日}
+%----------------------------------------------------------------------
+
+% 解答枠（枠の中に解答を書く）
+\newenvironment{answer}{\begin{itembox}[l]{解答}}{\end{itembox}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE 機械学習　第9回 演習問題}\\[2mm]
+  {\large 提出課題（正則化とベイズの関係）}\\[4mm]
+  {\large\textbf{提出期限：\提出期限}}\\[6mm]
+  \begin{tabular}{ll}
+    学籍番号： & \学籍番号 \\
+    氏名：     & \氏名 \\
+    提出日：   & \提出日 \\
+  \end{tabular}
+\end{center}
+
+\vspace{4mm}
+\noindent
+\textbf{注意}
+\begin{itemize}
+  \item 解答は「解答」の枠内に書くこと。枠外の問題文は変更しないこと。
+  \item 計算問題は結果だけでなく途中の式も書くこと。
+    分数はそのまま分数で答えてよい。小数で答える場合は有効数字3桁程度でよい。対数は自然対数（$\log = \ln$）である。
+  \item 「導出せよ」「示せ」という問いでは、どの定義・性質（独立なデータの尤度は積、積の対数は和、ベイズの定理、定数を落とす、正の定数を掛ける、微分して $0$ とおく、平方完成など）を使ったかを明記すること。
+  \item 「確かめよ」という問いには、両辺を実際に計算して一致することを示すこと。
+  \item 「説明せよ」「理由を述べよ」「意見を述べよ」という問いには、計算結果だけでなく\textbf{日本語の説明}を書くこと。
+  \item 本章には分散を表す記号が2つある。$\sigma^2$ は\textbf{ノイズの分散}（データのばらつき）、$\tau^2$ は\textbf{事前分布の分散}（重みについての見込みの幅）である。
+    $\sigma(\cdot)$ と括弧が付くものはシグモイド関数で、ノイズの標準偏差 $\sigma$ とは別のものである（問8）。
+  \item 問題文が参照するテキストの式・表は、問題文中に再掲してある。下の表6.1は問3、問6で使う。
+  \item 数式の書き方は末尾の「LaTeX の書き方」を参照すること。
+\end{itemize}
+
+\vspace{2mm}
+\noindent
+\textbf{表6.1（再掲）}：問1(b) のデータ（$\bm{X}$ の行が $(1, 0), (1, 1), (1, 2)$、$\bm{y} = (1, 2, 2)^\top$）に対するリッジ回帰の解 $\bm{w}_\lambda = (\bm{X}^\top\bm{X} + \lambda\bm{I})^{-1}\bm{X}^\top\bm{y}$。
+$J_\lambda(\bm{w}) = \|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w}\|^2$ はリッジ回帰の目的関数である。
+\begin{center}
+  \begin{tabular}{c|c|c|c|c}
+    \hline
+    $\lambda$ & $\bm{w}_\lambda$ & $\|\bm{y} - \bm{X}\bm{w}_\lambda\|^2$ & $\|\bm{w}_\lambda\|^2$ & $J_\lambda(\bm{w}_\lambda)$ \\
+    \hline\hline
+    $0$ & $(1.167,\ 0.500)^\top$ & $0.167$ & $1.611$ & $0.167$ \\
+    $1$ & $(0.800,\ 0.600)^\top$ & $0.400$ & $1.000$ & $1.400$ \\
+    $10$ & $(0.306,\ 0.339)^\top$ & $3.349$ & $0.209$ & $5.436$ \\
+    $100$ & $(0.047,\ 0.056)^\top$ & $7.899$ & $0.005$ & $8.431$ \\
+    \hline
+  \end{tabular}
+\end{center}
+
+\section*{問題}
+
+\begin{enumerate}
+
+%=====================================================================
+  \item \textbf{ノイズの仮定と損失}\quad
+    線形回帰の確率モデル（テキスト式(9.1)）は
+    $y_i = \bm{w}^\top\tilde{\bm{x}}_i + \varepsilon_i$、$\varepsilon_i \sim \mathcal{N}(0, \sigma^2)$（$i = 1, \ldots, N$、互いに独立）である。
+    \begin{enumerate}
+      \item このモデルの負の対数尤度が、テキスト式(9.4)
+        $-\log p(D \mid \bm{w}) = \frac{1}{2\sigma^2}\|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{N}{2}\log(2\pi\sigma^2)$
+        になることを、テキスト式(7.23) $-\log\mathcal{N}(x \mid \mu, \sigma^2) = \frac{(x - \mu)^2}{2\sigma^2} + \frac{1}{2}\log(2\pi\sigma^2)$ を用いて導け。
+        また、$\bm{w}$ についての最尤推定が $\sigma^2$ の値によらないことを説明せよ
+      \item $\bm{X}$ の行が $(1, 0), (1, 1), (1, 2)$、$\bm{y} = (1, 2, 2)^\top$ のとき、最小二乗解は $\bm{w}^* = (7/6, 1/2)^\top$ である。
+        残差 $\bm{y} - \bm{X}\bm{w}^*$ を求め、テキスト式(9.6) $\hat{\sigma}^2_{\mathrm{ML}} = \frac{1}{N}\|\bm{y} - \bm{X}\bm{w}^*\|^2$ からノイズの分散の最尤推定 $\hat{\sigma}^2_{\mathrm{ML}}$ を計算せよ
+      \item 入力のないモデル $y_i = w + \varepsilon_i$ を考える。データ $\{1, 2, 3, 4, 100\}$ に対して、
+        二乗誤差の和 $\sum_i (y_i - w)^2$ を最小にする $w$ と、絶対誤差の和 $\sum_i |y_i - w|$ を最小にする $w$ をそれぞれ求めよ。
+        後者については、$w$ がデータの値と一致しないところで $\frac{d}{dw}\sum_i |y_i - w| = (y_i < w \text{ である個数}) - (y_i > w \text{ である個数})$ となることを用いよ
+      \item (c) の結果から、正規分布のノイズとラプラス分布のノイズのどちらを仮定した方が外れ値の影響を受けにくいか。
+        テキスト図9.1中央（正規分布とラプラス分布の密度を重ねた図。ラプラス分布の方が裾が重い）の裾の違いと関連づけて説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item データが互いに独立なので、尤度は \phantom{XXXXXXXXXXXXXXXX}。
+          負の対数をとり、式(7.23)で $x = $ \phantom{XX}、$\mu = $ \phantom{XXXX} とおくと
+          \begin{align*}
+            -\log p(D \mid \bm{w}) &= \sum_{i=1}^N \Bigl[ \phantom{XXXXXXXXXXXXXXXXXXXXXXXXXX} \Bigr] \\
+            &= \phantom{XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX}
+          \end{align*}
+          $\sigma^2$ によらない理由：
+          \vspace{12mm}
+        \item $\bm{X}\bm{w}^* = \bigl( \phantom{XXX},\ \phantom{XXX},\ \phantom{XXX} \bigr)^\top$、\quad
+          $\bm{y} - \bm{X}\bm{w}^* = \bigl( \phantom{XXX},\ \phantom{XXX},\ \phantom{XXX} \bigr)^\top$
+          \vspace{2mm}
+
+          $\hat{\sigma}^2_{\mathrm{ML}} = \dfrac{1}{3}\bigl( \phantom{XXXXXXXXXXXXXXXX} \bigr) = $ \phantom{XXXX}
+          \vspace{4mm}
+        \item 二乗誤差：$\dfrac{d}{dw}\sum_i (y_i - w)^2 = $ \phantom{XXXXXXXXXXXX} $= 0$ より $w = $ \phantom{XXXX}
+          \vspace{2mm}
+
+          絶対誤差：微分の符号は、$w < $ \phantom{XX} で \phantom{XX}、$w > $ \phantom{XX} で \phantom{XX} なので、最小になるのは $w = $ \phantom{XXXX}
+          \vspace{8mm}
+        \item 影響を受けにくいのは 正規分布／ラプラス分布（　　　　）。理由：
+          \vspace{16mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{MAP推定の導出}\quad
+    問1の確率モデルに事前分布を置いたMAP推定を、本文の4段階に沿って自分の手で導出せよ。$\bm{w} = (w_0, w_1, \ldots, w_d)^\top \in \mathbb{R}^{d+1}$ とする。
+    \begin{enumerate}
+      \item 事前分布 $p(\bm{w}) = \prod_{j=0}^{d}\mathcal{N}(w_j \mid 0, \tau^2) = \mathcal{N}(\bm{w} \mid \bm{0}, \tau^2\bm{I})$ の負の対数が、テキスト式(9.10)
+        $-\log p(\bm{w}) = \frac{\|\bm{w}\|^2}{2\tau^2} + \frac{d + 1}{2}\log(2\pi\tau^2)$ になることを、成分ごとの正規分布の積から示せ
+      \item 負の対数事後確率（テキスト式(9.12)）を書き、$\bm{w}$ を含まない項を落として $2\sigma^2$ を掛けると、テキスト式(9.14)
+        $\hat{\bm{w}}_{\mathrm{MAP}} = \operatorname*{arg\,min}_{\bm{w}} \bigl[ \|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{\sigma^2}{\tau^2}\|\bm{w}\|^2 \bigr]$ になることを示せ。
+        正の定数を掛けても最小点が変わらない理由を一言で述べよ
+      \item 事前分布の中心を $\bm{0}$ ではなく $\bm{m}_0$ にした $\mathcal{N}(\bm{m}_0, \tau^2\bm{I})$ の場合、MAP推定が
+        $\|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w} - \bm{m}_0\|^2$（$\lambda = \sigma^2/\tau^2$）の最小化になることを示せ
+      \item (c) の目的関数の勾配を $\bm{0}$ とおき、解が $\bm{w} = (\bm{X}^\top\bm{X} + \lambda\bm{I})^{-1}(\bm{X}^\top\bm{y} + \lambda\bm{m}_0)$ であることを示せ。
+        $\lambda \to \infty$ と $\lambda \to 0$ のとき、解はそれぞれ何に近づくか。ただし $\bm{X}$ の列は線形独立（$\bm{X}^\top\bm{X}$ が正則）とする
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item
+          \begin{align*}
+            -\log p(\bm{w}) &= \sum_{j=0}^{d} \Bigl[ \phantom{XXXXXXXXXXXXXXXXXXXXXX} \Bigr] \\
+            &= \phantom{XXXXXXXXXXXXXXXXXXXXXXXXXX}
+          \end{align*}
+          使った性質：\phantom{XXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+        \item ベイズの定理 $p(\bm{w} \mid D) = $ \phantom{XXXXXXXXXXXX} の負の対数をとると
+          \begin{align*}
+            -\log p(\bm{w} \mid D) &= \phantom{XXXXXXXXXXXXXX} + \phantom{XXXXXXXXXX} + \text{定数}
+          \end{align*}
+          定数を落として $2\sigma^2$ を掛けると
+          \vspace{8mm}
+
+          正の定数を掛けても最小点が変わらない理由：
+          \vspace{8mm}
+        \item $-\log\mathcal{N}(\bm{w} \mid \bm{m}_0, \tau^2\bm{I}) = $ \phantom{XXXXXXXXXXXXXXXX} $+$ 定数 なので
+          \vspace{12mm}
+        \item
+目的関数 $\|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w} - \bm{m}_0\|^2$ の勾配を $\bm{0}$ とおくと
+          \begin{align*}
+            \phantom{XXXXXXXXXXXXXX} + \phantom{XXXXXXXX} &= \bm{0} \\
+            \bigl( \phantom{XXXXXXXXXX} \bigr)\,\bm{w} &= \phantom{XXXXXXXXXX}
+          \end{align*}
+          $\lambda \to \infty$ のとき $\bm{w} \to$ \phantom{XXXX}（理由：\phantom{XXXXXXXXXXXXXXXXXXXXXXXX}）
+          \vspace{4mm}
+
+          $\lambda \to 0$ のとき $\bm{w} \to$ \phantom{XXXXXXXXXXXX}（理由：\phantom{XXXXXXXXXXXXXXXXXXXX}）
+          \vspace{4mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{$\lambda = \sigma^2/\tau^2$ を数値で確かめる}\quad
+    問1(b) のデータを用いる。$\bm{X}^\top\bm{X} = \begin{pmatrix} 3 & 3 \\ 3 & 5 \end{pmatrix}$、$\bm{X}^\top\bm{y} = (5, 6)^\top$ である。
+    \begin{enumerate}
+      \item $\sigma^2 = 1$、$\tau^2 = 0.25$ のとき $\lambda$ を求め、MAP推定をテキスト式(9.16)
+        $\hat{\bm{w}}_{\mathrm{MAP}} = \bigl( \bm{X}^\top\bm{X} + \frac{\sigma^2}{\tau^2}\bm{I} \bigr)^{-1}\bm{X}^\top\bm{y}$ で計算せよ
+      \item $\sigma^2 = 4$、$\tau^2 = 1$ のときのMAP推定は、(a) と比べてどうなるか。計算せずに答え、理由を述べよ
+      \item テキスト表6.1の $\lambda = 100$ の行（$\bm{w}_\lambda = (0.047, 0.056)^\top$）は、$\sigma^2 = 1$ とするとどのような事前分布に対応するか。
+        その事前分布のもとで、各重みが約 $95\%$ の確率で入ると見込まれる範囲を答え、MAP推定 $(0.047, 0.056)^\top$ と比べよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\lambda = \dfrac{\phantom{XX}}{\phantom{XX}} = $ \phantom{XX}、\quad
+          $\bm{X}^\top\bm{X} + \lambda\bm{I} = \begin{pmatrix} \phantom{XX} & \phantom{XX} \\ \phantom{XX} & \phantom{XX} \end{pmatrix}$、行列式 $= $ \phantom{XXXX}
+          \begin{equation*}
+            \hat{\bm{w}}_{\mathrm{MAP}} = \frac{1}{\phantom{XX}}\begin{pmatrix} \phantom{XX} & \phantom{XX} \\ \phantom{XX} & \phantom{XX} \end{pmatrix}\begin{pmatrix} 5 \\ 6 \end{pmatrix}
+            = \begin{pmatrix} \phantom{XXXX} \\ \phantom{XXXX} \end{pmatrix}
+          \end{equation*}
+        \item (a) と比べて：\phantom{XXXXXXXXXXXX}。理由：
+          \vspace{12mm}
+        \item $\tau^2 = $ \phantom{XXXX}、\quad $\tau = $ \phantom{XXXX}、\quad 事前分布は \phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          各重みが約 $95\%$ の確率で入る範囲：\phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          MAP推定との比較：
+          \vspace{12mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{1変数モデルの事後分布}\quad
+    切片のないモデル $y_i = w x_i + \varepsilon_i$、$\varepsilon_i \sim \mathcal{N}(0, 1)$ に、事前分布 $w \sim \mathcal{N}(0, 1)$ を置く。
+    データは $(x_i, y_i) = (1, 2), (2, 3), (2, 5)$ の3件である。
+    \begin{enumerate}
+      \item $d = \sum_i x_i^2$、$\sum_i x_i y_i$、最尤推定 $\hat{w}$ を求めよ（この問題の $d$ は入力の次元ではなく、$x_i$ の二乗和である）
+      \item 事後分布の指数の中身を、テキスト式(9.17)の形
+        $-\frac{1}{2}\bigl[ a w^2 - 2 c w \bigr] + \text{定数}$（$a = \frac{d}{\sigma^2} + \frac{1}{\tau^2}$、$c = \frac{\sum_i x_i y_i}{\sigma^2}$）に整理し、平方完成によって事後分布の平均と分散を求めよ
+      \item データの精度、事前分布の精度、事後分布の精度を求め、テキスト式(9.20)
+        「事後分布の精度 $=$ データの精度 $\frac{d}{\sigma^2}$ $+$ 事前分布の精度 $\frac{1}{\tau^2}$」と、テキスト式(9.21)
+        $\frac{c}{a} = \Bigl( \frac{d}{\sigma^2}\cdot\hat{w} + \frac{1}{\tau^2}\cdot 0 \Bigr) \Big/ \Bigl( \frac{d}{\sigma^2} + \frac{1}{\tau^2} \Bigr) = \frac{d}{d + \lambda}\,\hat{w}$
+        が成り立つことを確かめよ
+      \item 事前分布を $w \sim \mathcal{N}(0, 1/9)$ に変えると、MAP推定と縮小率 $d/(d + \lambda)$ はどうなるか
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $d = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}、\quad $\sum_i x_i y_i = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          $\hat{w} = \dfrac{\phantom{XX}}{\phantom{XX}} = $ \phantom{XX}
+          \vspace{4mm}
+        \item
+          \begin{align*}
+            -\frac{1}{2}\sum_{i=1}^{3} (y_i - w x_i)^2 - \frac{w^2}{2}
+            &= -\frac{1}{2}\Bigl[ \phantom{XX}\,w^2 - 2 \cdot \phantom{XX}\,w \Bigr] + \text{定数} \\
+            &= -\frac{\phantom{XX}}{2}\bigl( w - \phantom{XXXX} \bigr)^2 + \text{定数} && \text{（平方完成）}
+          \end{align*}
+          事後分布の平均 $= $ \phantom{XXXX}、分散 $= $ \phantom{XXXX}
+          \vspace{4mm}
+        \item データの精度 $= $ \phantom{XX}、事前分布の精度 $= $ \phantom{XX}、事後分布の精度 $= $ \phantom{XX}
+          \vspace{2mm}
+
+          式(9.20)：\phantom{XX} $= $ \phantom{XX} $+$ \phantom{XX}（成り立つ／成り立たない）
+          \vspace{2mm}
+
+          式(9.21)：$\dfrac{\phantom{XX} \times \phantom{XX} + \phantom{XX} \times 0}{\phantom{XX} + \phantom{XX}} = $ \phantom{XXXX}、\quad
+          $\dfrac{d}{d + \lambda}\hat{w} = $ \phantom{XXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{4mm}
+        \item $\lambda = $ \phantom{XX}、MAP推定 $= \dfrac{\phantom{XX}}{\phantom{XXXXXX}} = $ \phantom{XX}、縮小率 $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          (b) との比較：
+          \vspace{8mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{逐次更新}\quad
+    問4の設定（$\sigma^2 = 1$、事前分布 $\mathcal{N}(0, 1)$）で、データを1件ずつ取り込む。
+    \begin{enumerate}
+      \item 現在の分布が $\mathcal{N}(\mu, 1/a)$（精度 $a$）のとき、データ $(x, y)$ を1件観測したあとの事後分布は、
+        精度 $a + x^2$、平均 $(a\mu + xy)/(a + x^2)$ の正規分布になることを、平方完成で示せ
+      \item (a) を使って、$(1, 2)$、$(2, 3)$、$(2, 5)$ の順に更新し、各段階の平均と精度を求めよ
+      \item 最終結果が問4(b) と一致することを確かめよ。データを取り込む順序を変えても結果が同じになる理由を述べよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item 現在の分布の指数は $-\dfrac{a}{2}(w - \mu)^2$、データ1件の尤度の指数は \phantom{XXXXXXXXXXXX} である。和をとって $w$ について整理すると
+          \begin{align*}
+            \text{指数の和}
+            &= -\frac{1}{2}\Bigl[ \bigl(\phantom{XXXXXX}\bigr) w^2 - 2\bigl(\phantom{XXXXXXXX}\bigr) w \Bigr] + \text{定数} \\
+            &= \phantom{XXXXXXXXXXXXXXXXXXXXXX} + \text{定数}
+          \end{align*}
+          したがって精度は \phantom{XXXXXX}、平均は \phantom{XXXXXXXXXX}
+          \vspace{2mm}
+        \item 各段階の精度と平均（途中の式も書くこと）：
+          \begin{center}
+            \begin{tabular}{c|c|c}
+              \hline
+              段階 & 精度 & 平均 \\
+              \hline\hline
+              事前分布 & $1$ & $0$ \\
+              $(1, 2)$ を観測 & \phantom{XXXXXXXXXX} & \phantom{XXXXXXXXXXXXXXXXXXXX} \\
+              $(2, 3)$ を観測 & \phantom{XXXXXXXXXX} & \phantom{XXXXXXXXXXXXXXXXXXXX} \\
+              $(2, 5)$ を観測 & \phantom{XXXXXXXXXX} & \phantom{XXXXXXXXXXXXXXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item 問4(b) との一致：
+          \vspace{6mm}
+
+          順序によらない理由：
+          \vspace{14mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{擬似データとしての事前分布}\quad
+    テキスト式(9.23)の拡張した計画行列と出力を
+    $\bm{X}_{\mathrm{aug}} = \begin{pmatrix} \bm{X} \\ \sqrt{\lambda}\,\bm{I} \end{pmatrix}$、
+    $\bm{y}_{\mathrm{aug}} = \begin{pmatrix} \bm{y} \\ \bm{0} \end{pmatrix}$ とする
+    （$\bm{X}$ の下に $(d+1)$ 次の単位行列の $\sqrt{\lambda}$ 倍を、$\bm{y}$ の下に $d + 1$ 個の $0$ を並べたもの）。
+    \begin{enumerate}
+      \item $\|\bm{y}_{\mathrm{aug}} - \bm{X}_{\mathrm{aug}}\bm{w}\|^2 = \|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w}\|^2$ を示せ
+      \item $\bm{X}_{\mathrm{aug}}^\top\bm{X}_{\mathrm{aug}}$ と $\bm{X}_{\mathrm{aug}}^\top\bm{y}_{\mathrm{aug}}$ を計算し、
+        $\bm{X}_{\mathrm{aug}}$ に対する正規方程式がリッジ回帰の方程式（テキスト式(6.7)）$(\bm{X}^\top\bm{X} + \lambda\bm{I})\,\bm{w} = \bm{X}^\top\bm{y}$ に一致することを示せ
+      \item 問1(b) のデータで $\lambda = 1$ とする。拡張した計画行列 $\bm{X}_{\mathrm{aug}}$ の5行と、対応する $\bm{y}_{\mathrm{aug}}$ を書き、MAP推定 $(0.8, 0.6)^\top$ の残差を5行すべてについて求めよ。
+        擬似データの行の残差は何を表しているか
+      \item 第8回のラプラス平滑化における擬似カウントと、本問の擬似データの共通点を説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\bm{y}_{\mathrm{aug}} - \bm{X}_{\mathrm{aug}}\bm{w} = \begin{pmatrix} \phantom{XXXXXXXX} \\ \phantom{XXXXXXXX} \end{pmatrix}$ なので、
+          $\|\bm{y}_{\mathrm{aug}} - \bm{X}_{\mathrm{aug}}\bm{w}\|^2 = $
+          \vspace{10mm}
+        \item $\bm{X}_{\mathrm{aug}}^\top\bm{X}_{\mathrm{aug}} = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          $\bm{X}_{\mathrm{aug}}^\top\bm{y}_{\mathrm{aug}} = $ \phantom{XXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          正規方程式 $\bm{X}_{\mathrm{aug}}^\top\bm{X}_{\mathrm{aug}}\bm{w} = \bm{X}_{\mathrm{aug}}^\top\bm{y}_{\mathrm{aug}}$ に代入すると
+          \vspace{8mm}
+        \item 拡張したデータ5行と、MAP推定 $(0.8, 0.6)^\top$ の残差：
+          \begin{center}
+            \begin{tabular}{c|c|c|c|c}
+              \hline
+              行 & $\bm{X}_{\mathrm{aug}}$ の行 & $\bm{y}_{\mathrm{aug}}$ & 予測 & 残差 \\
+              \hline\hline
+              1（本物） & $(\phantom{X},\ \phantom{X})$ & \phantom{XX} & \phantom{XXXX} & \phantom{XXXX} \\
+              2（本物） & $(\phantom{X},\ \phantom{X})$ & \phantom{XX} & \phantom{XXXX} & \phantom{XXXX} \\
+              3（本物） & $(\phantom{X},\ \phantom{X})$ & \phantom{XX} & \phantom{XXXX} & \phantom{XXXX} \\
+              4（擬似） & $(\phantom{X},\ \phantom{X})$ & \phantom{XX} & \phantom{XXXX} & \phantom{XXXX} \\
+              5（擬似） & $(\phantom{X},\ \phantom{X})$ & \phantom{XX} & \phantom{XXXX} & \phantom{XXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+          擬似データの行の残差が表すもの：
+          \vspace{8mm}
+        \item
+          \vspace{20mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{ラプラス分布の事前分布とラッソ}\quad
+    ラプラス分布（テキスト式(9.7)）の密度は $\mathrm{Lap}(x \mid \mu, b) = \frac{1}{2b}\exp\bigl( -\frac{|x - \mu|}{b} \bigr)$（$b > 0$）である。
+    \begin{enumerate}
+      \item ラプラス分布の密度の積分が $1$ になることを確かめよ
+      \item 事前分布（テキスト式(9.24)）$p(\bm{w}) = \prod_{j=0}^{d} \frac{1}{2b}\exp\bigl( -\frac{|w_j|}{b} \bigr)$ のもとでのMAP推定が、テキスト式(9.25)
+        $\hat{\bm{w}}_{\mathrm{MAP}} = \operatorname*{arg\,min}_{\bm{w}} \bigl[ \|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{2\sigma^2}{b}\|\bm{w}\|_1 \bigr]$
+        になること、すなわち $\lambda = 2\sigma^2/b$ のラッソになることを導け
+      \item 切片を含まないモデルで、計画行列の列が互いに直交し、各列のノルムが $1$（$\bm{X}^\top\bm{X} = \bm{I}$）であり、最小二乗解が $\hat{\bm{w}} = (2.0,\ -0.3,\ 0.8)^\top$、$\sigma^2 = 1$ であるとする。
+        正規分布の事前分布（$\tau^2 = 1$）とラプラス分布の事前分布（$b = 2$）のそれぞれについて、MAP推定を求めよ。
+        ラッソ $\|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w}\|_1$ の解は、この条件のもとで $w_j = \mathrm{sign}(\hat{w}_j)\max(|\hat{w}_j| - \lambda/2,\ 0)$（軟しきい値処理、テキスト式(6.31)）であることを用いてよい
+      \item (c) の結果を比べ、2つの事前分布が「重みについて何を想定しているか」の違いを説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $t = x - \mu$ とおくと
+          \begin{equation*}
+            \int_{-\infty}^{\infty} \frac{1}{2b}\exp\!\Bigl( -\frac{|x - \mu|}{b} \Bigr)dx = \phantom{XXXXXXXXXXXXXXXXXXXX} = 1
+          \end{equation*}
+        \item $-\log p(\bm{w}) = $ \phantom{XXXXXXXXXXXXXXXX} $+$ 定数。これを負の対数尤度（式(9.4)）に加えると
+          \vspace{14mm}
+        \item 正規分布：$\lambda = $ \phantom{XX}、$w_j = $ \phantom{XXXXXXXX} より $\hat{\bm{w}}_{\mathrm{MAP}} = \bigl( \phantom{XXXX},\ \phantom{XXXX},\ \phantom{XXXX} \bigr)^\top$
+          \vspace{2mm}
+
+          ラプラス分布：$\lambda = $ \phantom{XX}、しきい値 $\lambda/2 = $ \phantom{XX} より
+          \vspace{2mm}
+
+          \qquad $\hat{\bm{w}}_{\mathrm{MAP}} = \bigl( \phantom{XXXX},\ \phantom{XXXX},\ \phantom{XXXX} \bigr)^\top$
+          \vspace{4mm}
+        \item
+          \vspace{22mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{ロジスティック回帰のMAP推定}\quad
+    本文の例（$y = 0$ のデータが $x = -2, -1$、$y = 1$ のデータが $x = 1, 2$、モデルは $P(y = 1 \mid x) = \sigma(wx)$、$\sigma(a) = 1/(1 + e^{-a})$ はシグモイド関数）を考える。
+    \begin{enumerate}
+      \item 損失（負の対数尤度）がテキスト式(9.30) $E(w) = 2\log(1 + e^{-w}) + 2\log(1 + e^{-2w})$ になることを示せ
+      \item $E'(w) = -2\sigma(-w) - 4\sigma(-2w)$ を示し、すべての $w$ で $E'(w) < 0$ であることから、$E(w)$ を最小にする $w$ が存在しないことを説明せよ
+      \item 事前分布 $\mathcal{N}(0, \tau^2)$ を置いたとき、MAP推定が満たす方程式が $2\sigma(-w) + 4\sigma(-2w) = w/\tau^2$ であることを示せ。
+        左辺と右辺のグラフの概形を描き、解がただ一つ存在することを説明せよ
+      \item $\tau^2 = 4$ のとき、$w = 1.72$ が (c) の方程式をほぼ満たすことを数値で確かめよ（$\sigma(-1.72) \approx 0.152$、$\sigma(-3.44) \approx 0.031$）
+      \item この現象と、第8回のゼロ頻度問題の共通点を述べよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item 1件分の負の対数尤度は、$y = 1$ のとき \phantom{XXXXXXXX}、$y = 0$ のとき \phantom{XXXXXXXXXXXX} である。$-\log\sigma(a) = $ \phantom{XXXXXXXXXX} を使うと
+          \begin{center}
+            \begin{tabular}{c|c|c}
+              \hline
+              データ $(x, y)$ & 1件分の負の対数尤度 & $w$ で表した式 \\
+              \hline\hline
+              $(-2, 0)$ & \phantom{XXXXXXXXXX} & \phantom{XXXXXXXXXXXX} \\
+              $(-1, 0)$ & \phantom{XXXXXXXXXX} & \phantom{XXXXXXXXXXXX} \\
+              $(1, 1)$ & \phantom{XXXXXXXXXX} & \phantom{XXXXXXXXXXXX} \\
+              $(2, 1)$ & \phantom{XXXXXXXXXX} & \phantom{XXXXXXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item $\dfrac{d}{dw}\log(1 + e^{-kw}) = $ \phantom{XXXXXXXXXXXXXXXX} $= -k\,\sigma(-kw)$ より
+          \vspace{2mm}
+
+          $E'(w) = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          最小にする $w$ が存在しない理由：
+          \vspace{10mm}
+        \item 目的関数は \phantom{XXXXXXXXXXXXXXXX}。微分して $0$ とおくと
+          \vspace{8mm}
+
+          グラフの概形（手描きの図を貼るか、言葉で「値の範囲・増減・$w = 0$ での値」を説明してもよい）と、解がただ一つである理由：
+          \vspace{30mm}
+        \item 左辺 $= 2 \times \phantom{XXXX} + 4 \times \phantom{XXXX} = $ \phantom{XXXX}、\quad 右辺 $= \dfrac{\phantom{XXXX}}{\phantom{XX}} = $ \phantom{XXXX}
+          \vspace{4mm}
+        \item
+          \vspace{18mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{事後分布と予測分布}\quad
+    問1(b) のデータで $\sigma^2 = \tau^2 = 1$ とする。事後分布は $\bm{m} = (0.8, 0.6)^\top$、$\bm{S} = \frac{1}{15}\begin{pmatrix} 6 & -3 \\ -3 & 4 \end{pmatrix}$ の正規分布 $\mathcal{N}(\bm{w} \mid \bm{m}, \bm{S})$ である。
+    予測分布はテキスト式(9.34)
+    $p(y_* \mid \bm{x}_*, D) = \mathcal{N}\bigl( y_* \mid \bm{m}^\top\tilde{\bm{x}}_*,\ \sigma^2 + \tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_* \bigr)$、$\tilde{\bm{x}}_* = (1, x_*)^\top$ である。
+    \begin{enumerate}
+      \item 入力 $x_* = 3$ に対する予測分布の平均と分散を求めよ
+      \item 重みの不確かさによる分散 $\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*$ を $x_*$ の関数として書き、それが最小になる $x_*$ と最小値を求めよ
+      \item $x_*$ がデータの範囲から離れると予測の分散が大きくなる理由を、テキスト図9.6の直線の束（事後分布から引いた複数の $\bm{w}$ が表す直線）を用いて説明せよ
+      \item 入力 $x = 0, 1, 2$ のそれぞれで独立な観測をくり返し、データを無限に増やしたとき、予測分布の分散は何に近づくか。その理由を、分散の2つの項の意味から説明せよ。
+        また（発展）、$x = 0$ での観測だけを増やした場合、傾き $w_1$ の不確かさは $0$ に近づくか。理由とともに答えよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\tilde{\bm{x}}_* = (\phantom{X},\ \phantom{X})^\top$。平均 $\bm{m}^\top\tilde{\bm{x}}_* = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          $\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_* = \dfrac{1}{15}\bigl( \phantom{XXXXXXXXXXXXXXXXXXXX} \bigr) = $ \phantom{XXXX}
+          \vspace{2mm}
+
+          予測分布の分散 $= $ \phantom{XX} $+$ \phantom{XXXX} $= $ \phantom{XXXX}
+          \vspace{4mm}
+        \item $\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_* = \dfrac{1}{15}\bigl( \phantom{XXXXXXXXXXXXXXXX} \bigr)$
+          \vspace{2mm}
+
+          平方完成すると $= $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          最小になるのは $x_* = $ \phantom{XXXX}、最小値は \phantom{XXXX}
+          \vspace{4mm}
+        \item
+          \vspace{20mm}
+        \item 予測分布の分散は \phantom{XXXX} に近づく。理由：
+          \vspace{16mm}
+
+          （発展）$x = 0$ での観測だけを増やすと、$w_1$ の不確かさは $0$ に\\
+          近づく／近づかない（　　　　）。理由：
+          \vspace{16mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{頻度論とベイズ}\quad
+    1変数モデル $y_i = w x_i + \varepsilon_i$（$d = \sum_i x_i^2$、$\lambda = \sigma^2/\tau^2$）のリッジ推定量 $\hat{w}_\lambda = \sum_i x_i y_i / (d + \lambda)$ について、
+    頻度論の分散はテキスト式(9.35) $\mathrm{Var}[\hat{w}_\lambda] = \frac{\sigma^2 d}{(d + \lambda)^2}$、
+    事後分布はテキスト式(9.36) $p(w \mid D) = \mathcal{N}\bigl( w \mid \hat{w}_\lambda,\ \frac{\sigma^2}{d + \lambda} \bigr)$ である。
+    \begin{enumerate}
+      \item 等式（テキスト式(9.37)）$\frac{\sigma^2}{d + \lambda} = \frac{\sigma^2 d}{(d + \lambda)^2} + \frac{\lambda^2\tau^2}{(d + \lambda)^2}$ を自分の手で確かめよ
+      \item $d = 5$、$\sigma^2 = 1$、$\lambda = 1$ のとき、頻度論の分散（式(9.35)）と事後分散（式(9.36)）の値を求めよ。
+        2つの分散は、それぞれ「何が動いたときの、何のばらつき」を表しているか
+      \item 「$w$ が区間 $[0.37, 1.97]$ にある確率は $95\%$ である」という主張は、頻度論とベイズのどちらの立場で意味をもつか。理由を述べよ
+      \item 「正則化項を付けない最小二乗法は、事前の仮定を何も置いていないので客観的である」という主張に対して、本章の内容をもとに意見を述べよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\lambda = \sigma^2/\tau^2$ より $\lambda^2\tau^2 = $ \phantom{XXXXXX} なので
+          \begin{equation*}
+            \frac{\sigma^2 d}{(d + \lambda)^2} + \frac{\lambda^2\tau^2}{(d + \lambda)^2} = \phantom{XXXXXXXXXXXXXXXXXXXXXXXX} = \frac{\sigma^2}{d + \lambda}
+          \end{equation*}
+        \item 頻度論の分散 $= \dfrac{\phantom{XX}}{\phantom{XX}} \approx$ \phantom{XXXX}、\quad 事後分散 $= \dfrac{\phantom{XX}}{\phantom{XX}} \approx$ \phantom{XXXX}
+          \vspace{2mm}
+
+          頻度論の分散：\phantom{XXXXXXXX} が動いたときの \phantom{XXXXXXXX} のばらつき
+          \vspace{2mm}
+
+          事後分散：\phantom{XXXXXXXX} を固定したときの \phantom{XXXXXXXX} のばらつき
+          \vspace{6mm}
+        \item 意味をもつのは 頻度論／ベイズ（　　　　）。理由：
+          \vspace{18mm}
+        \item
+          \vspace{28mm}
+      \end{enumerate}
+    \end{answer}
+
+\end{enumerate}
+
+\newpage
+\section*{LaTeX の書き方（参考）}
+
+第9回の課題で使う数式の書き方をまとめる。
+数式は \verb|$ ... $| で囲む（行の中に書く場合）か、
+\verb|\begin{equation*} ... \end{equation*}| で囲む（1行独立させる場合）。
+
+\begin{center}
+\scriptsize
+\begin{tabular}{l|l}
+\hline
+表示 & 書き方 \\
+\hline\hline
+$\bm{w}$, $\bm{X}$, $\bm{y}$, $\tilde{\bm{x}}_i$, $\bm{m}_0$ & \verb|\bm{w}|, \verb|\bm{X}|, \verb|\bm{y}|, \verb|\tilde{\bm{x}}_i|, \verb|\bm{m}_0| \\
+$\|\bm{y} - \bm{X}\bm{w}\|^2$, $\|\bm{w}\|_1$ & \verb+\|\bm{y} - \bm{X}\bm{w}\|^2+, \verb+\|\bm{w}\|_1+ \\
+$\bm{X}^\top\bm{X} + \lambda\bm{I}$, $(\cdots)^{-1}$ & \verb|\bm{X}^\top\bm{X} + \lambda\bm{I}|, \verb|(\cdots)^{-1}| \\
+$\sigma^2$, $\tau^2$, $\lambda = \dfrac{\sigma^2}{\tau^2}$ & \verb|\sigma^2|, \verb|\tau^2|, \verb|\lambda = \frac{\sigma^2}{\tau^2}| \\
+$\mathcal{N}(\bm{w} \mid \bm{0}, \tau^2\bm{I})$, $\mathcal{N}(y_i \mid \mu, \sigma^2)$ & \verb|\mathcal{N}(\bm{w} \mid \bm{0}, \tau^2\bm{I})|, \verb|\mathcal{N}(y_i \mid \mu, \sigma^2)| \\
+$p(D \mid \bm{w})$, $p(\bm{w} \mid D)$, $-\log p(\bm{w})$ & \verb|p(D \mid \bm{w})|, \verb|p(\bm{w} \mid D)|, \verb|-\log p(\bm{w})| \\
+$\hat{\bm{w}}_{\mathrm{MAP}}$, $\hat{\sigma}^2_{\mathrm{ML}}$, $\hat{w}_\lambda$ & \verb|\hat{\bm{w}}_{\mathrm{MAP}}|, \verb|\hat{\sigma}^2_{\mathrm{ML}}|, \verb|\hat{w}_\lambda| \\
+$\operatorname*{arg\,min}_{\bm{w}}$ & \verb|\operatorname*{arg\,min}_{\bm{w}}| \\
+$\sum_{i=1}^N (y_i - w x_i)^2$, $\prod_{j=0}^{d}$ & \verb|\sum_{i=1}^N (y_i - w x_i)^2|, \verb|\prod_{j=0}^{d}| \\
+$\begin{pmatrix} 7 & 3 \\ 3 & 9 \end{pmatrix}$, $\begin{pmatrix} 5 \\ 6 \end{pmatrix}$ & \verb|\begin{pmatrix} 7 & 3 \\ 3 & 9 \end{pmatrix}|, \verb|\begin{pmatrix} 5 \\ 6 \end{pmatrix}| \\
+$\bm{X}_{\mathrm{aug}}$, $\sqrt{\lambda}\,\bm{I}$ & \verb|\bm{X}_{\mathrm{aug}}|, \verb|\sqrt{\lambda}\,\bm{I}| \\
+$\exp\!\Bigl( -\dfrac{|x - \mu|}{b} \Bigr)$, $\int_{0}^{\infty} e^{-t/b}\,dt$ & \verb+\exp\!\Bigl( -\frac{|x - \mu|}{b} \Bigr)+, \verb|\int_{0}^{\infty} e^{-t/b}\,dt| \\
+$\sigma(-w)$, $\log(1 + e^{-2w})$, $E'(w)$ & \verb|\sigma(-w)|, \verb|\log(1 + e^{-2w})|, \verb|E'(w)| \\
+$\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*$, $\bm{m}^\top\tilde{\bm{x}}_*$ & \verb|\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*|, \verb|\bm{m}^\top\tilde{\bm{x}}_*| \\
+$\mathrm{Var}[\hat{w}_\lambda]$, $\mathbb{E}[w^2]$ & \verb|\mathrm{Var}[\hat{w}_\lambda]|, \verb|\mathbb{E}[w^2]| \\
+$\iff$, $\Longrightarrow$, $\to$, $\approx$, $\neq$, $\propto$, $\pm$, $\infty$ & \verb|\iff|, \verb|\Longrightarrow|, \verb|\to|, \verb|\approx|, \verb|\neq|, \verb|\propto|, \verb|\pm|, \verb|\infty| \\
+\hline
+\end{tabular}
+\end{center}
+
+\noindent
+\textbf{導出で「何をしたか」を右側に書く例}（\verb|&&\text{...}| を使う）：
+\begin{verbatim}
+\begin{align*}
+  -\frac{1}{2}\bigl[ a w^2 - 2 c w \bigr]
+    &= -\frac{a}{2}\Bigl( w - \frac{c}{a} \Bigr)^2 + \frac{c^2}{2a}
+    && \text{（平方完成）} \\
+  p(w \mid D) &\propto \exp\!\Bigl( -\frac{a}{2}\Bigl( w - \frac{c}{a} \Bigr)^2 \Bigr)
+    && \text{（$w$ を含まない項を落とす）}
+\end{align*}
+\end{verbatim}
+表示結果：
+\begin{align*}
+  -\frac{1}{2}\bigl[ a w^2 - 2 c w \bigr]
+    &= -\frac{a}{2}\Bigl( w - \frac{c}{a} \Bigr)^2 + \frac{c^2}{2a}
+    && \text{（平方完成）} \\
+  p(w \mid D) &\propto \exp\!\Bigl( -\frac{a}{2}\Bigl( w - \frac{c}{a} \Bigr)^2 \Bigr)
+    && \text{（$w$ を含まない項を落とす）}
+\end{align*}
+
+\noindent
+\textbf{項の意味を下に添える例}（\verb|\underbrace| を使う）：
+\begin{verbatim}
+\begin{equation*}
+  \underbrace{10}_{\text{事後分布の精度}}
+  = \underbrace{9}_{\text{データの精度}} + \underbrace{1}_{\text{事前分布の精度}}
+\end{equation*}
+\end{verbatim}
+表示結果：
+\begin{equation*}
+  \underbrace{10}_{\text{事後分布の精度}}
+  = \underbrace{9}_{\text{データの精度}} + \underbrace{1}_{\text{事前分布の精度}}
+\end{equation*}
+
+\noindent
+\textbf{手描きの図を貼る場合}（問8(c)）：プリアンブルに \verb|\usepackage[dvipdfmx]{graphicx}| を加え、
+画像ファイルをこのファイルと同じ場所に置いて \verb|\includegraphics[width=0.6\linewidth]{ファイル名}| と書く。
+図を貼らずに言葉で説明してもよい。
+
+\noindent
+\textbf{注意}：テンプレート中の \verb|\phantom{XXXX}| は答えを書く空白である。
+解答を書くときはこの部分を自分の答えで置き換えること。
+
+\end{document}

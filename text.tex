@@ -5969,7 +5969,7 @@ $d_i$ が小さい向きは、動かしても予測がほとんど変わらな�
   \includegraphics[width=\linewidth]{figures/ch6_shrink}
   \caption{左：縮小率 $d_i/(d_i + \lambda)$。固有値 $d_i$ が $\lambda$ より大きい向きはほぼそのまま残り、小さい向きは $0$ に近づく。
   右：特徴が直交している（$\bm{X}^\top\bm{X} = \bm{I}$）ときの、最小二乗解 $\hat{w}$ と正則化した解 $w$ の関係。
-  リッジ回帰は一律に $1/(1 + \lambda)$ 倍に縮め、ラッソ（第6.5.3項）は $\lambda/2$ だけ引いて小さいものを $0$ にする。}
+  リッジ回帰は一律に $1/(1 + \lambda)$ 倍に縮め、ラッソ（第6.5.4項）は $\lambda/2$ だけ引いて小さいものを $0$ にする。}
   \label{fig:shrink}
 \end{figure}
 
@@ -7969,7 +7969,7 @@ $i$ 回目の結果を $x_i$（表なら $1$、裏なら $0$）、$i$ 回目ま�
 正規分布 $\mathcal{N}(0.5, 0.076^2)$ とほとんど同じ形をしている（図右の点線）。
 正規分布そのものを使わないのは、$\theta$ が $[0, 1]$ の外の値をとることはないので、$[0, 1]$ の外に確率を置かない分布が望ましいからである。
 この形は尤度 $\theta^k(1 - \theta)^{n - k}$ と同じ形をしており、
-「このコインを事前に40回投げて表20回・裏20回を見た」のと同じ知識に相当する（\textbf{ベータ分布}と呼ばれる。詳しくは第9回で扱う）。
+「このコインを事前に40回投げて表20回・裏20回を見た」のと同じ知識に相当する（\textbf{ベータ分布}と呼ばれる。詳しくは第8.4節のコラムで扱う）。
 事前分布と尤度の形が同じなので、事後分布も $\theta^{20 + k}(1 - \theta)^{20 + n - k}$ という同じ形になり、
 事前分布の「40回分」とデータの「$n$ 回分」が足し合わさる。
 
@@ -9408,6 +9408,1311 @@ $E(\bm{w})$ は凸関数なので（演習問題10）、第5回の勾配降下�
         （ヒント：凸関数と線形関数の合成は凸、凸関数の和は凸）
       \item （発展）表\ref{tab:ch8-words}の5単語のナイーブベイズと、同じ5単語を入力とするロジスティック回帰は、どちらも $\sigma(\bm{w}^\top\bm{x} + b)$ の形をもつ。
         両者の $\bm{w}$ の決め方の違いを、訓練データが「迷惑メール200通・通常メール800通」であるとして具体的に説明せよ
+    \end{enumerate}
+
+\end{enumerate}
+
+
+%===========================================
+% Chapter 9: Regularisation and Bayes
+%===========================================
+\clearpage
+\section{正則化とベイズの関係}
+
+本講義には、ここまで2本の流れがあった。
+1本目は第1回から第6回の\textbf{損失最小化}の流れである。
+二乗誤差を最小にする最小二乗法（第4回・第5回）から始め、過学習を抑えるために罰則 $\lambda\|\bm{w}\|^2$ を足すリッジ回帰（第6回）に至った。
+2本目は第7回・第8回の\textbf{確率とベイズ}の流れである。
+データが生まれる仕組みを確率モデルで書き、最尤推定でパラメータを決め、事前分布を置いたMAP推定で推定を安定させた。
+
+2本の流れには、似た場面が何度も現れた。
+第7回の最後では、二乗誤差の最小化が「ノイズが正規分布に従う」という仮定のもとでの最尤推定であることを見た（第7.7.3項）。
+第8回では、MAP推定が「負の対数尤度（損失）＋負の対数事前分布（罰則）」の最小化であること、
+ラプラス平滑化の「$1$ を足す」が事前分布から出てくることを見た（第8.4.3項）。
+本章では、この2本の流れを1本にまとめる。結論を先に述べれば次のとおりである。
+
+\begin{itembox}[l]{本章の結論}
+\begin{itemize}
+  \item \textbf{損失関数は、ノイズの分布についての仮定である}。正規分布のノイズを仮定した最尤推定が最小二乗法である
+  \item \textbf{正則化項は、パラメータの事前分布についての仮定である}。重みに正規分布の事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ を置いたMAP推定がリッジ回帰であり、
+    正則化係数は $\lambda = \sigma^2/\tau^2$（ノイズの分散 $\div$ 事前分布の分散）という意味をもつ
+  \item 事前分布の形を変えれば罰則の形が変わる。ラプラス分布ならL1正則化（ラッソ）になる
+\end{itemize}
+\end{itembox}
+
+第6回では、罰則がなぜ $\|\bm{w}\|^2$ という形なのか、$\lambda$ とは何の量なのかには答えず、「交差検証で選ぶハイパーパラメータ」として扱った。
+本章でその問いに確率の言葉で答える。
+同じ式を「罰則付きの損失最小化」と「事前分布を置いた推定」の2通りに読めるようになると、
+正則化の設計を「パラメータについて事前に何を想定するか」という問いとして考えられるようになる。
+
+本章の流れは次のとおりである。
+まず、線形回帰を確率モデルとして書き直し、最尤推定が最小二乗法に一致することを復習したうえで、ノイズの分散の推定と、ノイズの分布を変えたときの損失を調べる（第9.1節）。
+次に、重みに正規分布の事前分布を置いてMAP推定を導出し、リッジ回帰に一致することを示す。これが本章の中心であり、数学ツール「MAP推定の導出」にあたる（第9.2節）。
+事前分布の形と罰則の形の対応を、ラッソとロジスティック回帰で確かめる（第9.3節）。
+続いて、MAP推定のように1点に潰さず、事後分布をまるごと使う\textbf{ベイズ線形回帰}を概観する（第9.4節）。
+最後に、第1回から第6回の頻度論的な見方と第7回以降のベイズ的な見方を比較し、両者の関係を整理する（第9.5節）。
+
+本章で使う記号を表\ref{tab:ch9-symbols}にまとめておく。
+分散を表す記号が2つ（$\sigma^2$ と $\tau^2$）現れるので、\textbf{何の分散か}を区別して読んでほしい。
+
+\begin{table}[H]
+  \centering
+  \caption{本章で使う主な記号。}
+  \label{tab:ch9-symbols}
+  \small
+  \begin{tabular}{p{2.6cm}|p{6.6cm}|p{4.4cm}}
+    \hline
+    記号 & 意味 & 初出・備考 \\
+    \hline\hline
+    $\bm{X} \in \mathbb{R}^{N \times (d+1)}$ & 計画行列（第 $i$ 行が $\tilde{\bm{x}}_i^\top$） & 第3回 \\
+    \hline
+    $\bm{y} \in \mathbb{R}^N$ & 出力を並べたベクトル & 第3回 \\
+    \hline
+    $\bm{w} \in \mathbb{R}^{d+1}$ & 重み（パラメータ）。ベイズの立場で扱うときは確率変数とみなす & 第7.7節の考え方 \\
+    \hline
+    $\varepsilon_i$、$\sigma^2$ & 出力に乗るノイズと、その分散（\textbf{データ}のばらつき） & 第6.4節、第7.7.3項 \\
+    \hline
+    $\tau^2$ & 重みの事前分布の分散（\textbf{重み}についての事前の見込みの幅） & 本章 \\
+    \hline
+    $\lambda$ & 正則化係数。本章で $\lambda = \sigma^2/\tau^2$ と分かる & 第6回 \\
+    \hline
+    $\bm{w}^*$ & 最小二乗解（＝最尤推定） & 第4回 \\
+    \hline
+    $\bm{w}_\lambda$ & リッジ回帰の解（＝MAP推定） & 第6回 \\
+    \hline
+    $D$ & 訓練データ全体 $\{(\bm{x}_i, y_i)\}_{i=1}^N$ & 第1回 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+
+\subsection{最小二乗法を確率モデルとして読む}
+
+\subsubsection{線形回帰の確率モデル}
+
+第4回の最小二乗法では、予測 $\bm{w}^\top\tilde{\bm{x}}_i$ と観測 $y_i$ のずれを二乗して足し合わせ、それを最小にする $\bm{w}$ を求めた。
+そこでは「データがどのように生まれたか」については何も述べなかった。
+第8回のナイーブベイズでは逆に、「クラスが決まれば単語がどう生まれるか」という生成の仕組みを確率で書くことから始めた。
+同じことを回帰でも行う。
+
+\begin{itembox}[l]{定義：線形回帰の確率モデル}
+出力 $y_i$ は、入力の線形関数 $\bm{w}^\top\tilde{\bm{x}}_i$ に、正規分布に従うノイズ $\varepsilon_i$ が加わって生まれると仮定する。
+\begin{equation}
+  y_i = \bm{w}^\top\tilde{\bm{x}}_i + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}(0, \sigma^2) \quad (i = 1, \ldots, N、\text{互いに独立})
+  \label{eq:ch9-model}
+\end{equation}
+ここで $\tilde{\bm{x}}_i = (1, x_{i1}, \ldots, x_{id})^\top \in \mathbb{R}^{d+1}$ は切片込みの入力、$\bm{w} \in \mathbb{R}^{d+1}$ は重み、$\sigma^2 > 0$ はノイズの分散である。
+\end{itembox}
+
+式\eqref{eq:ch9-model}の読み方を確認する（図\ref{fig:ch9-noise-model}左）。
+入力 $\bm{x}_i$ は与えられたものとして固定し、確率的に生まれるのは出力 $y_i$ だけと考える。
+$\bm{w}^\top\tilde{\bm{x}}_i$ は定数であり、それに平均 $0$ のノイズを足すので、$y_i$ は平均 $\bm{w}^\top\tilde{\bm{x}}_i$、分散 $\sigma^2$ の正規分布に従う。
+\begin{equation}
+  p(y_i \mid \bm{x}_i, \bm{w}) = \mathcal{N}(y_i \mid \bm{w}^\top\tilde{\bm{x}}_i, \sigma^2)
+  = \frac{1}{\sqrt{2\pi\sigma^2}} \exp\!\left( -\frac{(y_i - \bm{w}^\top\tilde{\bm{x}}_i)^2}{2\sigma^2} \right)
+  \label{eq:ch9-point-lik}
+\end{equation}
+直線は「$y$ そのもの」ではなく「$y$ の\textbf{平均}」を表し、各 $x$ の上に同じ幅 $\sigma$ の釣鐘型の山が立っている、という絵になる。
+この仮定には3つの内容が含まれている。
+(i) 平均は入力の線形関数である。(ii) ばらつきの大きさ $\sigma^2$ はどの入力でも同じである。(iii) ノイズは件ごとに独立である。
+以下では $\bm{x}_i$ を条件に書くのを省略し、$p(y_i \mid \bm{w})$ と書く。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/ch9_noise_model}
+  \caption{線形回帰の確率モデルと、ノイズの仮定が決める損失。
+  左：式\eqref{eq:ch9-model}の絵。紺の直線は $y$ の平均 $\bm{w}^\top\tilde{\bm{x}}$、黒点は観測データ、赤い山は3か所の $x$ における $y$ の密度（横向きに描いた正規分布、式\eqref{eq:ch9-point-lik}）である。山が右へ張り出す長さは密度の高さを表す描画上の尺度であり、横軸の入力 $x$ の値とは関係がない。山の縦方向の幅 $\sigma$ はどの $x$ でも同じである。
+  中央：ノイズの分布の仮定。紺の実線は正規分布、赤の破線は同じ分散のラプラス分布（第9.1.3項）で、$0$ で尖り、裾が重い。
+  右：それぞれの負の対数密度から定数を除いたもの。正規分布からは残差の二乗、ラプラス分布からは残差の絶対値が出てくる。これが1件あたりの損失になる。}
+  \label{fig:ch9-noise-model}
+\end{figure}
+
+\subsubsection{最尤推定は最小二乗法である}
+
+第7.7.3項の計算を、本章の出発点としてもう一度たどる。
+$N$ 件は独立なので、データ全体の尤度は各件の密度\eqref{eq:ch9-point-lik}の積である。
+\begin{equation}
+  p(D \mid \bm{w}) = \prod_{i=1}^N \mathcal{N}(y_i \mid \bm{w}^\top\tilde{\bm{x}}_i, \sigma^2)
+  \label{eq:ch9-lik}
+\end{equation}
+第8.3.1項と同じく対数をとる。対数をとると積が和になり、対数は単調増加なので最大点は変わらない。
+さらに負号を付けると、尤度の最大化は負の対数尤度の\textbf{最小化}に変わる。
+正規分布の負の対数は「二乗誤差 $\div\,2\sigma^2$ ＋定数」であった（式\eqref{eq:ch7-gauss-log}）。これを各件に使うと
+\begin{align}
+  -\log p(D \mid \bm{w})
+  &= \sum_{i=1}^N \left[ \frac{(y_i - \bm{w}^\top\tilde{\bm{x}}_i)^2}{2\sigma^2} + \frac{1}{2}\log(2\pi\sigma^2) \right] \notag \\
+  &= \frac{1}{2\sigma^2}\|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{N}{2}\log(2\pi\sigma^2)
+  \label{eq:ch9-nll}
+\end{align}
+となる（$N$ 個の二乗誤差の和は残差ベクトル $\bm{y} - \bm{X}\bm{w}$ のノルムの二乗である）。
+第2項は $\bm{w}$ を含まず、第1項の係数 $1/(2\sigma^2)$ は正の定数である。
+したがって、$\bm{w}$ について尤度を最大にすることは $\|\bm{y} - \bm{X}\bm{w}\|^2$ を最小にすることと同じであり、
+\begin{equation}
+  \hat{\bm{w}}_{\mathrm{ML}} = \operatorname*{arg\,max}_{\bm{w}} p(D \mid \bm{w})
+  = \operatorname*{arg\,min}_{\bm{w}} \|\bm{y} - \bm{X}\bm{w}\|^2 = \bm{w}^*
+  \label{eq:ch9-ml-ols}
+\end{equation}
+である。\textbf{正規分布のノイズを仮定した最尤推定は、最小二乗法に一致する}。
+注目してほしいのは、この結論が $\sigma^2$ の値によらないことである。
+ノイズが大きくても小さくても、最尤推定が選ぶ $\bm{w}$ は同じ最小二乗解である。
+$\sigma^2$ は本節では脇役だが、次節で事前分布を置いたとたんに主役になる。
+
+確率モデルを置いたことで、最小二乗法にはなかったものが一つ手に入る。ノイズの分散 $\sigma^2$ の推定である。
+式\eqref{eq:ch9-nll}を、今度は $\bm{w} = \bm{w}^*$ に固定して $\sigma^2$ の関数として見る。
+$s = \sigma^2$、残差の二乗和を $R = \|\bm{y} - \bm{X}\bm{w}^*\|^2$ とおくと、$s$ を含む部分は $\frac{R}{2s} + \frac{N}{2}\log s$ である。
+ここでは $R > 0$（直線がデータを完全には通らない）とする。
+$s$ で微分して $0$ とおくと
+\begin{equation*}
+  -\frac{R}{2s^2} + \frac{N}{2s} = 0
+  \quad\Longleftrightarrow\quad N s = R
+  \quad\Longleftrightarrow\quad s = \frac{R}{N}
+\end{equation*}
+である（両辺に $2s^2$ を掛けた）。導関数は $\frac{Ns - R}{2s^2}$ とまとめられ、$s < R/N$ で負、$s > R/N$ で正なので、$s = R/N$ は最小点である。したがって
+\begin{equation}
+  \hat{\sigma}^2_{\mathrm{ML}} = \frac{1}{N}\|\bm{y} - \bm{X}\bm{w}^*\|^2 = \frac{1}{N}\sum_{i=1}^N (y_i - \bm{w}^{*\top}\tilde{\bm{x}}_i)^2
+  \label{eq:ch9-sigma-ml}
+\end{equation}
+を得る。\textbf{ノイズの分散の最尤推定は、残差の二乗の平均}、すなわち第1回の経験損失 $L_D(\bm{w}^*)$ そのものである。
+第8.5節のガウスナイーブベイズで、分散の最尤推定が標本分散（平均からのずれの二乗の平均）になったのと同じ形であり、
+「平均」の役を回帰直線が担っている。
+第6.2.3項の数値例（$\bm{X}$ の行が $(1, 0), (1, 1), (1, 2)$、$\bm{y} = (1, 2, 2)^\top$）では、
+$\bm{w}^* = (7/6, 1/2)^\top$、残差の二乗和は $1/6 \approx 0.167$（表\ref{tab:ridge-example}の $\lambda = 0$ の行）なので、
+$\hat{\sigma}^2_{\mathrm{ML}} = (1/6)/3 = 1/18 \approx 0.056$、標準偏差にして約 $0.24$ である。
+「このデータは回帰直線のまわりに $\pm 0.24$ 程度ばらついている」と読める。
+なお、モデルがデータに完全に当てはまって $R = 0$ となる場合（第6回で見た、パラメータの数がデータの数以上の場合など）は、$s$ を含む部分が $\frac{N}{2}\log s$ だけになる。
+これは $s \to 0$ でいくらでも小さくなるので、尤度は際限なく大きくなり、$\sigma^2$ の最尤推定値は存在しない。
+「ノイズは $0$ である」という結論へ引きずられるわけで、これも最尤推定が訓練データを信じすぎる例である。
+
+\subsubsection{損失関数はノイズの仮定である}
+
+二乗誤差が正規分布のノイズから出てきたのなら、ノイズの分布を変えれば損失も変わるはずである。
+正規分布の代わりに、\textbf{ラプラス分布}（Laplace distribution）を仮定してみよう。
+
+\begin{itembox}[l]{定義：ラプラス分布}
+実数 $\mu$ と $b > 0$ について、確率密度関数
+\begin{equation}
+  \mathrm{Lap}(x \mid \mu, b) = \frac{1}{2b} \exp\!\left( -\frac{|x - \mu|}{b} \right)
+  \label{eq:ch9-laplace}
+\end{equation}
+をもつ分布を、位置 $\mu$、尺度 $b$ のラプラス分布と呼ぶ。平均は $\mu$、分散は $2b^2$ である。
+\end{itembox}
+
+正規分布\eqref{eq:ch7-gauss}との違いは、指数の中身が二乗 $(x - \mu)^2$ ではなく絶対値 $|x - \mu|$ であることだけである。
+前の係数 $1/(2b)$ は面積を $1$ にするための正規化定数である
+（$\int_{-\infty}^{\infty} e^{-|x|/b}\,dx = 2\int_0^{\infty} e^{-x/b}\,dx = 2b$ なので、$2b$ で割る）。
+図\ref{fig:ch9-noise-model}中央のように、ラプラス分布は中心で尖り、中心から離れたところ（裾）の密度が正規分布より高い。
+裾の高さの違いは大きい。分散がどちらも $1$ のとき、中心から $4$ 以上離れる確率は、正規分布では約 $0.006\%$ だが、ラプラス分布では約 $0.35\%$ で、$50$ 倍以上である。
+ラプラス分布は「ときどき大きく外れた値が出る」ことを認めるノイズのモデルである。
+
+ノイズが $\varepsilon_i \sim \mathrm{Lap}(0, b)$ なら、$p(y_i \mid \bm{w}) = \mathrm{Lap}(y_i \mid \bm{w}^\top\tilde{\bm{x}}_i, b)$ であり、負の対数尤度は
+\begin{equation}
+  -\log p(D \mid \bm{w}) = \sum_{i=1}^N \left[ \frac{|y_i - \bm{w}^\top\tilde{\bm{x}}_i|}{b} + \log(2b) \right]
+  = \frac{1}{b}\sum_{i=1}^N |y_i - \bm{w}^\top\tilde{\bm{x}}_i| + N\log(2b)
+  \label{eq:ch9-nll-laplace}
+\end{equation}
+となる。最尤推定は\textbf{絶対誤差の和}の最小化になる（図\ref{fig:ch9-noise-model}右）。
+
+二乗誤差と絶対誤差の違いが最もよく分かるのは、入力のない最も簡単なモデル $y_i = w + \varepsilon_i$（すべてのデータを1つの数 $w$ で代表させる）である。
+二乗誤差 $\sum_i (y_i - w)^2$ を最小にする $w$ は\textbf{平均}であり（微分して $-2\sum_i (y_i - w) = 0$ より $w = \frac{1}{N}\sum_i y_i$）、
+絶対誤差 $\sum_i |y_i - w|$ を最小にする $w$ は\textbf{中央値}である（演習問題1）。
+データが $\{1, 2, 3, 4, 100\}$ なら、平均は $22$、中央値は $3$ である。
+$100$ という外れ値に、平均は大きく引きずられ、中央値はまったく動かない。
+二乗誤差では、ずれが $10$ 倍になると損失は $100$ 倍になるので、1件の外れ値が全体を支配する。
+確率の言葉でいえば、正規分布は大きな外れをほとんど起こらないものとするので、外れ値を「ありえないことが起きた」と受け取り、それを説明するためにパラメータを大きく動かす。
+ラプラス分布は大きな外れをある程度起こりうるものとするので、外れ値に過剰に反応しない。
+
+\begin{itembox}[l]{損失関数とノイズの分布の対応}
+最尤推定の損失は、ノイズ（出力のばらつき方）の分布の負の対数である。
+\begin{center}
+  \small
+  \begin{tabular}{l|l|l}
+    \hline
+    出力の分布の仮定 & 1件あたりの損失（定数を除く） & 現れた場所 \\
+    \hline\hline
+    正規分布 $\mathcal{N}(\bm{w}^\top\tilde{\bm{x}}, \sigma^2)$ & 二乗誤差 $(y - \bm{w}^\top\tilde{\bm{x}})^2/(2\sigma^2)$ & 第4回、第7.7.3項、本節 \\
+    \hline
+    ラプラス分布 $\mathrm{Lap}(\bm{w}^\top\tilde{\bm{x}}, b)$ & 絶対誤差 $|y - \bm{w}^\top\tilde{\bm{x}}|/b$ & 本節 \\
+    \hline
+    ベルヌーイ分布（確率 $\sigma(\bm{w}^\top\tilde{\bm{x}})$） & 交差エントロピー & 第8.5節のコラム \\
+    \hline
+  \end{tabular}
+\end{center}
+損失関数を選ぶことは、「データがどのようにばらつくか」についての仮定を選ぶことである。
+\end{itembox}
+
+第1回では、損失関数を「予測の悪さを測るもの」として天下りに与えた。
+確率モデルの立場からは、損失関数は自由に選ぶものというより、データの生まれ方の仮定から\textbf{導かれるもの}である。
+表の3行目の $\sigma(a) = 1/(1 + e^{-a})$ はシグモイド関数であり、ノイズの標準偏差 $\sigma$ とは別のものである（引数をもつ $\sigma(\cdot)$ が関数である）。
+回帰に二乗誤差、分類に交差エントロピーを使うという使い分けは、出力が連続値なら正規分布、2値ならベルヌーイ分布を仮定する、という使い分けの現れである。
+ここまでは尤度の側、すなわち損失の話であった。次節で、正則化項に同じことを行う。
+
+
+\subsection{リッジ回帰は正規分布を事前分布としたMAP推定である}
+
+\subsubsection{重みに事前分布を置く}
+
+第7.7節と第8.4.2項で行った転換を、回帰の重み $\bm{w}$ に対して行う。
+最尤推定では $\bm{w}$ は「未知だが固定された定数」であった。
+ここからは\textbf{$\bm{w}$ 自体を確率変数とみなし}、データを見る前の $\bm{w}$ についての知識を事前分布 $p(\bm{w})$ で表す。
+
+どんな事前分布を置くか。第6.1.3項で、過学習したモデルの重みは巨大になること、重みが大きいと入力のわずかな変化で予測が大きく振れることを見た。
+そこで「重みは $0$ のまわりの、あまり大きくない値のはずだ」という見込みを、$0$ を中心とする正規分布で表す。
+
+以下、本章の終わりまで、ノイズの分散 $\sigma^2$ と、事前分布の分散（次の枠内で定義する $\tau^2$）は\textbf{与えられた値として固定}し、推定の対象は $\bm{w}$ だけとする。
+数値例で使う $\sigma^2 = 1$ は計算を簡単にするために置いた値であり、第9.1.2項で同じデータから求めた最尤推定値 $1/18$ を採用したものではない。
+$\sigma^2$ や $\tau^2$ もデータから決める方法には、第9.4.2項のコラムで触れる。
+
+\begin{itembox}[l]{重みの事前分布（正規分布）}
+重みの各成分 $w_j$ が、互いに独立に、平均 $0$、分散 $\tau^2$ の正規分布に従うとする。
+\begin{equation}
+  p(\bm{w}) = \prod_{j=0}^{d} \mathcal{N}(w_j \mid 0, \tau^2)
+  = \frac{1}{(2\pi\tau^2)^{(d+1)/2}} \exp\!\left( -\frac{\|\bm{w}\|^2}{2\tau^2} \right)
+  = \mathcal{N}(\bm{w} \mid \bm{0}, \tau^2\bm{I})
+  \label{eq:ch9-prior}
+\end{equation}
+$\tau^2 > 0$ は事前分布の分散であり、分析者が決める。
+\end{itembox}
+
+2つ目の等号は、指数関数の積が指数の和になること $\prod_j e^{-w_j^2/(2\tau^2)} = e^{-\sum_j w_j^2/(2\tau^2)}$ と、$\sum_j w_j^2 = \|\bm{w}\|^2$ による。
+最後の等号は、多変量正規分布\eqref{eq:ch7-mvn}で $\bm{\mu} = \bm{0}$、$\bm{\Sigma} = \tau^2\bm{I}$ とした形と見比べれば分かる（第7.5.4項の末尾）。
+この事前分布が述べていることを、言葉にしておく。
+\begin{itemize}
+  \item \textbf{平均が $0$}：重みが正か負かについて、事前には何も知らない。どちらの符号も同じ程度にありうる
+  \item \textbf{分散が $\tau^2$}：各重みは約 $68\%$ の確率で $\pm\tau$ の範囲に、約 $95\%$ の確率で $\pm 2\tau$ の範囲にある（図\ref{fig:ch7-gaussian}右）と見込む。
+    $\tau$ が小さいほど「重みは $0$ の近くにあるはずだ」という主張が強い
+  \item \textbf{成分が独立で、分散が共通}：どの特徴の重みも同じ扱いをする。特徴の単位がばらばらだとこの想定は不自然なので、事前に特徴を標準化しておく（第6.3.4項の「罰則の公平さ」と同じ理由である）
+\end{itemize}
+$\tau^2$ は、表\ref{tab:ch8-symbols}でいえば「事前分布の形を決める数」であり、第8回のベータ分布の指数にあたる。
+データの側の $\sigma^2$ とは別の量であることに注意する。$\sigma^2$ は\textbf{出力 $y$ のばらつき}、$\tau^2$ は\textbf{重み $\bm{w}$ についての見込みの幅}である。
+
+式\eqref{eq:ch9-prior}の負の対数は
+\begin{equation}
+  -\log p(\bm{w}) = \frac{\|\bm{w}\|^2}{2\tau^2} + \frac{d + 1}{2}\log(2\pi\tau^2)
+  \label{eq:ch9-neglog-prior}
+\end{equation}
+である。第2項は $\bm{w}$ を含まない定数であり、第1項に\textbf{ノルムの二乗 $\|\bm{w}\|^2$} が現れる。
+第7.5.4項で「この形がリッジ回帰の罰則項の正体である」と予告したのは、この式のことである。
+
+\subsubsection{MAP推定の導出}
+
+MAP推定は、事後分布 $p(\bm{w} \mid D)$ を最大にする $\bm{w}$ を求める（第7.7.2項）。
+第8.4.3項で見たとおり、それは「負の対数尤度＋負の対数事前分布」の最小化であった（式\eqref{eq:ch8-map-penalty}）。
+線形回帰の確率モデル\eqref{eq:ch9-model}と事前分布\eqref{eq:ch9-prior}について、4つの段階に分けて実行する。
+
+\paragraph{段階1：ベイズの定理}
+事後分布は、尤度と事前分布の積に比例する。
+\begin{equation}
+  p(\bm{w} \mid D) = \frac{p(D \mid \bm{w})\,p(\bm{w})}{p(D)} \propto p(D \mid \bm{w})\,p(\bm{w})
+  \label{eq:ch9-bayes}
+\end{equation}
+分母 $p(D) = \int p(D \mid \bm{w}')\,p(\bm{w}')\,d\bm{w}'$ は $\bm{w}$ について積分し終わった定数であり、最大点には関係しない。
+
+\paragraph{段階2：負の対数をとる}
+$\log$ は単調増加なので、$p(\bm{w} \mid D)$ の最大点は $-\log p(\bm{w} \mid D)$ の最小点である。積の対数は対数の和なので
+\begin{equation*}
+  -\log p(\bm{w} \mid D) = -\log p(D \mid \bm{w}) - \log p(\bm{w}) + \log p(D)
+\end{equation*}
+となる。ここに式\eqref{eq:ch9-nll}と式\eqref{eq:ch9-neglog-prior}を代入する。
+\begin{equation}
+  -\log p(\bm{w} \mid D)
+  = \underbrace{\frac{1}{2\sigma^2}\|\bm{y} - \bm{X}\bm{w}\|^2}_{\text{尤度から}}
+  + \underbrace{\frac{1}{2\tau^2}\|\bm{w}\|^2}_{\text{事前分布から}}
+  + \underbrace{\frac{N}{2}\log(2\pi\sigma^2) + \frac{d + 1}{2}\log(2\pi\tau^2) + \log p(D)}_{\bm{w} \text{ を含まない定数}}
+  \label{eq:ch9-neglog-post}
+\end{equation}
+
+\paragraph{段階3：定数を落とす}
+$\bm{w}$ を含まない項は最小点に関係しないので、
+\begin{equation}
+  \hat{\bm{w}}_{\mathrm{MAP}} = \operatorname*{arg\,min}_{\bm{w}} \left[ \frac{1}{2\sigma^2}\|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{1}{2\tau^2}\|\bm{w}\|^2 \right]
+  \label{eq:ch9-map-obj0}
+\end{equation}
+である。
+
+\paragraph{段階4：全体に $2\sigma^2$ を掛ける}
+正の定数を掛けても最小点は変わらない（関数の値は $2\sigma^2$ 倍になるが、どこで最小になるかは同じである）。$2\sigma^2$ を掛けると
+\begin{equation}
+  \hat{\bm{w}}_{\mathrm{MAP}} = \operatorname*{arg\,min}_{\bm{w}} \left[ \|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{\sigma^2}{\tau^2}\|\bm{w}\|^2 \right]
+  \label{eq:ch9-map-obj}
+\end{equation}
+となる。これはリッジ回帰の目的関数\eqref{eq:ridge}で $\lambda = \sigma^2/\tau^2$ としたものにほかならない。
+
+\begin{itembox}[l]{定理：リッジ回帰はMAP推定である}
+線形回帰の確率モデル\eqref{eq:ch9-model}（ノイズの分散 $\sigma^2$）に、重みの事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ を置く。
+このときMAP推定は、正則化係数
+\begin{equation}
+  \lambda = \frac{\sigma^2}{\tau^2} = \frac{\text{ノイズの分散}}{\text{事前分布の分散}}
+  \label{eq:ch9-lambda}
+\end{equation}
+のリッジ回帰の解に一致する。
+\begin{equation}
+  \hat{\bm{w}}_{\mathrm{MAP}} = \bm{w}_\lambda = \left( \bm{X}^\top\bm{X} + \frac{\sigma^2}{\tau^2}\bm{I} \right)^{-1}\bm{X}^\top\bm{y}
+  \label{eq:ch9-map-sol}
+\end{equation}
+\end{itembox}
+
+式\eqref{eq:ch9-map-sol}は、目的関数が同じなので、第6.2.2項の解\eqref{eq:ridge-sol}をそのまま使ったものである。
+微分も逆行列も、新しい計算は何もしていない。
+変わったのは\textbf{式の読み方}である。
+第6回では「当てはまり $\|\bm{y} - \bm{X}\bm{w}\|^2$ に、重みが大きいことへの罰則 $\lambda\|\bm{w}\|^2$ を足した」と読んだ式を、
+本章では「尤度に事前分布を掛けて、最も確からしい $\bm{w}$ を選んだ」と読んでいる。
+第8回の言葉を使えば、表\ref{tab:ch9-three}のとおり、同じ1つの計算の3通りの言い方である。
+
+\begin{table}[H]
+  \centering
+  \caption{同じ計算の3通りの言い方。第8.4.3項のラプラス平滑化と、本章のリッジ回帰。}
+  \label{tab:ch9-three}
+  \small
+  \begin{tabular}{p{2.3cm}|p{5.4cm}|p{6.0cm}}
+    \hline
+     & ラプラス平滑化（第8回） & リッジ回帰（本章） \\
+    \hline\hline
+    処方の言葉 & 各回数に $1$ を足して数える & $\bm{X}^\top\bm{X}$ の対角に $\lambda$ を足して解く \\
+    \hline
+    確率の言葉 & 事前分布 $\theta(1 - \theta)$ を置いたMAP推定 & 事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ を置いたMAP推定 \\
+    \hline
+    損失の言葉 & 罰則 $-\log\theta - \log(1 - \theta)$ を足した最尤推定 & 罰則 $\lambda\|\bm{w}\|^2$ を足した最小二乗法 \\
+    \hline
+    結果 & $\hat{\theta} = (k + 1)/(n + 2)$ & $\bm{w}_\lambda = (\bm{X}^\top\bm{X} + \lambda\bm{I})^{-1}\bm{X}^\top\bm{y}$ \\
+    \hline
+    効果 & 推定値が $0$ や $1$ に張り付くのを防ぐ & 重みが巨大になるのを防ぐ \\
+    \hline
+  \end{tabular}
+\end{table}
+
+なお、ラプラス平滑化の罰則は端点で無限大に発散した（事前密度が端点で $0$ だから）が、正規分布の罰則 $\|\bm{w}\|^2/(2\tau^2)$ はどの $\bm{w}$ でも有限である。
+正規分布の密度はどこでも正であり、「この値はありえない」とする $\bm{w}$ はない。大きな重みを\textbf{禁止する}のではなく、\textbf{ありそうにない}とするだけである。
+そのためデータが強く推すなら、重みは大きな値もとれる。
+
+\subsubsection{$\lambda = \sigma^2/\tau^2$ を読む}
+
+第6回では $\lambda$ は「当てはまりと単純さのどちらを重視するかを決める数」であった。
+式\eqref{eq:ch9-lambda}は、その数が2つの分散の比であることを示している。3通りに読んでみよう。
+
+\begin{itemize}
+  \item \textbf{ノイズが大きい（$\sigma^2$ 大）ほど、$\lambda$ は大きい}。
+    データがノイズだらけなら、データの言うことをあまり信用せず、事前の見込みを重視する。
+    式\eqref{eq:ch9-neglog-post}でいえば、損失の係数 $1/(2\sigma^2)$ が小さくなり、データの発言力が下がる
+  \item \textbf{事前分布が狭い（$\tau^2$ 小）ほど、$\lambda$ は大きい}。
+    「重みは $0$ の近くにあるはずだ」と強く信じているなら、罰則の係数 $1/(2\tau^2)$ が大きくなり、重みは強く $0$ へ引かれる
+  \item \textbf{$\lambda$ は比であり、どちらか一方では決まらない}。
+    $\sigma^2$ と $\tau^2$ を同時に $10$ 倍しても $\lambda$ は変わらず、MAP推定も変わらない。
+    ただし、変わらないのは点推定だけである。第9.4.1項で見るように、事後分布の広がり（共分散行列）は $10$ 倍になる。
+    「どこが最もありそうか」は同じでも、「どれだけ確かか」は違う。
+    正則化の強さを決めているのは、データの信頼度と事前の見込みの強さの\textbf{釣り合い}である
+\end{itemize}
+
+両極端も確かめておく。
+$\tau^2 \to \infty$ とすると $\lambda \to 0$ で、MAP推定は最小二乗解（最尤推定）$\bm{w}^*$ に近づく。
+事前分布が限りなく平らになり、「重みについて事前には何も想定しない」ことにあたる。
+第8回で一様な事前分布のMAP推定が最尤推定 $k/n$ に戻ったのと同じである。
+逆に $\tau^2 \to 0$ とすると $\lambda \to \infty$ で、$\bm{w}_\lambda \to \bm{0}$ となる。
+「重みは $0$ である」と確信していれば、データが何を言っても結論は変わらない。
+表\ref{tab:ridge-example}の $\lambda = 0, 1, 10, 100$ の行は、事前分布を $\tau^2 = \infty, \sigma^2, \sigma^2/10, \sigma^2/100$ と狭めていったときのMAP推定の列として読み直せる。
+
+この式は、第6回の結果とも符合する。
+第6.4.3項では、1変数モデルで推定誤差を最小にする正則化係数が $\lambda^* = \sigma^2/w^2$（$w$ は真のパラメータ）であることを導いた（式\eqref{eq:bv-opt}）。
+式\eqref{eq:ch9-lambda}と見比べると、$\tau^2$ の位置に $w^2$ がある。
+事前分布の分散 $\tau^2$ は「重みの二乗の典型的な大きさ」の見込みであるから（平均 $0$ の分布では $\mathbb{E}[w^2] = \mathrm{Var}[w] = \tau^2$、式\eqref{eq:ch7-var-alt}）、
+\textbf{事前の見込み $\tau^2$ が真の $w^2$ に合っているとき、MAP推定の $\lambda$ は推定誤差を最小にする $\lambda^*$ に一致する}。
+事前分布が現実に合っているほど推定はよくなる、という当然のことが式の上で確認できる。
+第6回の「信号に比べてノイズが大きいときほど強く正則化せよ」は、「$\sigma^2/\tau^2$ が大きいほど $\lambda$ を大きくせよ」と同じ主張である。
+
+実務では $\sigma^2$ も $\tau^2$ も未知であることが多い。
+その場合は、比 $\lambda$ をひとまとめのハイパーパラメータとして、第6.3節の交差検証で選べばよい。
+式\eqref{eq:ch9-lambda}は $\lambda$ の値を自動的に与える公式というより、$\lambda$ が\textbf{何を表す量か}を教える式である。
+例えば交差検証で大きな $\lambda$ が選ばれたなら、「このデータはノイズが大きいか、重みが小さいか、その両方である」と解釈できる。
+
+\begin{mlcolumn}{$1/N$ を付ける流儀と、データが増えたときの事前分布}
+第6.2.1項で注意したとおり、経験損失に $1/N$ を付けて $\frac{1}{N}\|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda'\|\bm{w}\|^2$ と書く流儀がある。
+式\eqref{eq:ch9-map-obj}の全体を $N$ で割ればこの形になり、$\lambda' = \lambda/N = \sigma^2/(N\tau^2)$ である。
+この書き方では、事前分布を固定したままデータを増やすと $\lambda'$ は $1/N$ で小さくなる。
+事前分布はデータ何件分かに相当する一定の発言力をもち、データが増えればその割合が下がる、ということである。
+第8回で、ラプラス平滑化の「足した $1$」の影響が $n$ とともに薄れたのと同じ現象である。
+逆にいえば、$\lambda'$ を固定したままデータを増やすことは、データが増えるほど事前分布を強めることに相当する。
+\end{mlcolumn}
+
+\subsubsection{1変数で確かめる：精度の足し算}
+
+事後分布そのものを、手で計算できる最も簡単な場合に求めてみよう。
+第6.4.3項と同じ、切片のない1変数モデル $y_i = w x_i + \varepsilon_i$、$\varepsilon_i \sim \mathcal{N}(0, \sigma^2)$ に、事前分布 $w \sim \mathcal{N}(0, \tau^2)$ を置く。
+$d = \sum_i x_i^2$、最小二乗解を $\hat{w} = \sum_i x_i y_i / d$ とする。
+この $d$ は第6.4.3項と同じ記号で、入力の二乗和を表す。1変数モデルを扱う本項と第9.5節では、$d$ は特徴の数ではないことに注意する。
+
+事後分布は尤度と事前分布の積に比例する。指数関数の積は指数の和なので
+\begin{equation*}
+  p(w \mid D) \propto \exp\!\left( -\frac{1}{2\sigma^2}\sum_{i=1}^N (y_i - w x_i)^2 \right) \exp\!\left( -\frac{w^2}{2\tau^2} \right)
+  = \exp\!\left( -\frac{1}{2\sigma^2}\sum_{i=1}^N (y_i - w x_i)^2 - \frac{w^2}{2\tau^2} \right)
+\end{equation*}
+である。指数の中身を $w$ について整理する。$\sum_i (y_i - w x_i)^2 = \sum_i y_i^2 - 2w\sum_i x_i y_i + w^2\sum_i x_i^2$ なので
+\begin{align}
+  -\frac{1}{2\sigma^2}\sum_{i=1}^N (y_i - w x_i)^2 - \frac{w^2}{2\tau^2}
+  &= -\frac{1}{2}\left[ \left( \frac{d}{\sigma^2} + \frac{1}{\tau^2} \right) w^2 - 2\,\frac{\sum_i x_i y_i}{\sigma^2}\,w \right] + \text{定数} \notag \\
+  &= -\frac{1}{2}\left[ a w^2 - 2 c w \right] + \text{定数},
+  \qquad a = \frac{d}{\sigma^2} + \frac{1}{\tau^2}, \quad c = \frac{\sum_i x_i y_i}{\sigma^2}
+  \label{eq:ch9-1d-exponent}
+\end{align}
+となる（「定数」は $w$ を含まない項 $-\sum_i y_i^2/(2\sigma^2)$ である）。
+ここで\textbf{平方完成}を使う。$a w^2 - 2cw = a\left( w - \frac{c}{a} \right)^2 - \frac{c^2}{a}$ であり（右辺を展開すれば確かめられる）、$-c^2/a$ も $w$ を含まない定数なので
+\begin{equation}
+  p(w \mid D) \propto \exp\!\left( -\frac{a}{2}\left( w - \frac{c}{a} \right)^2 \right)
+  \label{eq:ch9-1d-post-raw}
+\end{equation}
+を得る。正規分布の密度\eqref{eq:ch7-gauss}は $\exp\!\left( -(x - \mu)^2/(2\sigma^2) \right)$ に比例するから、見比べると、これは平均 $c/a$、分散 $1/a$ の正規分布である。
+$c/a$ の分子と分母に $\sigma^2$ を掛け、$\lambda = \sigma^2/\tau^2$ を使うと
+$\frac{c}{a} = \frac{\sum_i x_i y_i}{d + \sigma^2/\tau^2} = \frac{\sum_i x_i y_i}{d + \lambda}$、
+$\frac{1}{a} = \frac{\sigma^2}{d + \sigma^2/\tau^2} = \frac{\sigma^2}{d + \lambda}$ である。
+
+\begin{itembox}[l]{1変数モデルの事後分布}
+\begin{equation}
+  p(w \mid D) = \mathcal{N}\!\left( w \;\middle|\; \frac{\sum_i x_i y_i}{d + \lambda},\; \frac{\sigma^2}{d + \lambda} \right),
+  \qquad \lambda = \frac{\sigma^2}{\tau^2}
+  \label{eq:ch9-1d-post}
+\end{equation}
+事後分布は正規分布である。その平均（＝最頻値＝MAP推定）は、リッジ回帰の解 $\hat{w}_\lambda = \frac{d}{d + \lambda}\hat{w}$（第6.4.3項）に一致する。
+\end{itembox}
+
+正規分布は左右対称で山が一つなので、平均と最頻値が一致する。したがって事後分布の平均がそのままMAP推定である。
+微分を使わずに、事後分布の形を求めるだけでリッジ回帰の解が出てきた。
+
+この結果は、分散の逆数で見ると見通しがよい。分散の逆数を\textbf{精度}（precision）と呼ぶ。
+分散が小さい（分布が鋭い）ほど精度は高く、精度は「その情報源がどれだけはっきりものを言っているか」を表す。
+式\eqref{eq:ch9-1d-exponent}の $a$ は事後分布の精度であり、
+\begin{equation}
+  \underbrace{\frac{1}{\sigma^2/(d + \lambda)}}_{\text{事後分布の精度}}
+  = \underbrace{\frac{d}{\sigma^2}}_{\text{データの精度}} + \underbrace{\frac{1}{\tau^2}}_{\text{事前分布の精度}}
+  \label{eq:ch9-precision}
+\end{equation}
+と、\textbf{精度は足し算になる}。
+データの精度 $d/\sigma^2$ は、最小二乗解の分散 $\mathrm{Var}[\hat{w}] = \sigma^2/d$（第6.4.3項）の逆数であり、「データだけから $w$ がどれだけはっきり決まるか」を表す。
+データが増えれば $d = \sum_i x_i^2$ が増えて、データの精度が上がる。
+
+同じ $\sigma^2/d$ は、尤度を $w$ の関数として見たときの山の幅としても現れる。
+$\sum_i x_i y_i = d\hat{w}$ を使って、二乗誤差の和を $w$ について平方完成すると
+\begin{equation*}
+  \sum_{i=1}^N (y_i - w x_i)^2 = d w^2 - 2 d\hat{w}\,w + \sum_{i=1}^N y_i^2
+  = d(w - \hat{w})^2 + \sum_{i=1}^N y_i^2 - d\hat{w}^2
+\end{equation*}
+である。後ろの2項は $w$ を含まないので、尤度は
+\begin{equation*}
+  p(D \mid w) \propto \exp\!\left( -\frac{d(w - \hat{w})^2}{2\sigma^2} \right)
+  = \exp\!\left( -\frac{(w - \hat{w})^2}{2(\sigma^2/d)} \right)
+\end{equation*}
+となる。$w$ の関数として、$\hat{w}$ を中心とし、幅（標準偏差にあたる量）が $\sqrt{\sigma^2/d}$ の釣鐘型である。
+図\ref{fig:ch9-prior-post-1d}の「尤度」の曲線は、これを面積が $1$ になるように定数倍して描いたもので、$\mathcal{N}(\hat{w}, \sigma^2/d)$ と同じ形になる。
+ただしこの正規化は、事前分布や事後分布と同じ図に並べるためのものである。尤度は $w$ の確率分布ではない。
+「データを取り直したときの $\hat{w}$ の散らばり」（データを動かす）と「尤度の山の幅」（データを固定して $w$ を動かす）は意味の違う量であり、このモデルではその値がどちらも $\sigma^2/d$ になる。
+この2つの見方の違いは第9.5節で改めて扱う。
+
+事後分布の平均は、2つの情報源の推す値（データは $\hat{w}$、事前分布は $0$）を、それぞれの精度で重み付けした平均である。
+\begin{equation}
+  \frac{c}{a}
+  = \frac{\dfrac{d}{\sigma^2}\cdot\hat{w} + \dfrac{1}{\tau^2}\cdot 0}{\dfrac{d}{\sigma^2} + \dfrac{1}{\tau^2}}
+  = \frac{d}{d + \lambda}\,\hat{w}
+  \label{eq:ch9-weighted}
+\end{equation}
+（$c = \sum_i x_i y_i/\sigma^2 = (d/\sigma^2)\hat{w}$ を使った）。
+第6.2.5項の縮小率 $d/(d + \lambda)$ は、\textbf{「データの精度が、全体の精度に占める割合」}だったのである。
+第8回のラプラス平滑化 $(k + 1)/(n + 2)$ が「データの回数と事前の仮想回数の足し算」であったのと同じ構造であり、足されるものが回数から精度に替わっている。
+
+数値で確かめよう。データを $(x_1, y_1) = (1, 1)$、$(x_2, y_2) = (2, 3)$ とし、$\sigma^2 = 1$、$\tau^2 = 1$（したがって $\lambda = 1$）とする。
+$d = 1^2 + 2^2 = 5$、$\sum_i x_i y_i = 1 \times 1 + 2 \times 3 = 7$ なので、最小二乗解（最尤推定）は $\hat{w} = 7/5 = 1.4$ である。
+データの精度は $d/\sigma^2 = 5$、事前分布の精度は $1/\tau^2 = 1$、事後分布の精度は $5 + 1 = 6$ である。
+事後分布の平均は $(5 \times 1.4 + 1 \times 0)/6 = 7/6 \approx 1.17$、分散は $1/6 \approx 0.17$（標準偏差 $0.41$）となる。
+MAP推定 $1.17$ は、最尤推定 $1.4$ を $5/6 \approx 0.83$ 倍に縮めたものである（図\ref{fig:ch9-prior-post-1d}(a)）。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/ch9_prior_post_1d}
+  \caption{1変数モデルの事前分布（灰の破線）、尤度（赤の点線。$w$ の関数として面積 $1$ に正規化して描いた）、事後分布（紺の実線）。縦の赤い点線は最尤推定 $\hat{w} = 1.4$、紺の破線はMAP推定（事後分布の頂上）、灰の縦線は事前分布の中心 $0$ である。各パネル右上の数字は式\eqref{eq:ch9-precision}の精度と縮小率 $d/(d + \lambda)$。
+  (a) データ2件 $(1, 1), (2, 3)$、$\sigma^2 = \tau^2 = 1$。事後分布は尤度と事前分布の間にあり、どちらよりも鋭い。
+  (b) 事前分布を $\tau^2 = 0.1$ に狭めると（$\lambda = 10$）、事前分布の精度がデータの精度を上回り、MAP推定は $0.47$ まで $0$ に引き寄せられる。
+  (c) 事前分布は (a) のままで、独立な観測が8件に増え、$\sum_i x_i^2 = 20$、$\sum_i x_i y_i = 28$（どちらも (a) の4倍で、最尤推定は $28/20 = 1.4$ のまま）になった場合。データの精度が $20$ になり、MAP推定 $28/21 \approx 1.33$ は最尤推定に近づく。同じ2件を写して増やしたのではなく、新しい観測が加わったという想定である。}
+  \label{fig:ch9-prior-post-1d}
+\end{figure}
+
+図\ref{fig:ch9-prior-post-1d}の3枚から、次のことが読み取れる。
+\begin{itemize}
+  \item 事後分布の山は、尤度の山と事前分布の山の\textbf{間}にあり、精度の高い方に近い
+  \item 事後分布は、尤度よりも事前分布よりも\textbf{鋭い}。精度が足し算なので、2つの情報を合わせると必ずどちらか一方だけより確かになる
+  \item 事前分布を狭めると（(b)）、MAP推定は $0$ へ強く引かれる。$\lambda$ を大きくしたリッジ回帰である
+  \item データが増えると（(c)）、データの精度が事前分布の精度を圧倒し、事前分布の影響は消えていく。
+    第7回の図\ref{fig:ch7-coin-posterior}でコインについて見たことの、回帰版である
+\end{itemize}
+
+\subsubsection{2次元で見る}
+
+2次元の場合を、第6.2.3項の数値例（$\bm{X}$ の行が $(1, 0), (1, 1), (1, 2)$、$\bm{y} = (1, 2, 2)^\top$、重みは $\bm{w} = (w_0, w_1)^\top$）で描いたのが図\ref{fig:ch9-map-contour}である。
+$\sigma^2 = \tau^2 = 1$ とするので $\lambda = 1$ であり、MAP推定は表\ref{tab:ridge-example}の $\bm{w}_1 = (0.8, 0.6)^\top$ になる。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/ch9_map_contour}
+  \caption{数値例におけるパラメータ平面 $(w_0, w_1)$ 上の3つの関数。
+  左：尤度の等高線（赤）。頂上は最尤推定 $\bm{w}^* = (7/6, 1/2)^\top$ で、等高線は $\|\bm{y} - \bm{X}\bm{w}\|^2$ が一定の楕円である。
+  中央：事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ の等高線（緑の破線）。頂上は原点で、等高線は $\|\bm{w}\|^2$ が一定の円である。
+  右：両者の積に比例する事後分布（紺。濃い順に、頂上からの距離が楕円の各軸の向きの標準偏差の1、2、3倍になる楕円）。楕円の内側に入る確率は順に約 $39\%$、$86\%$、$99\%$ であり、1次元の $\pm 1$、$\pm 2$ 標準偏差の $68\%$、$95\%$ とは異なる。頂上（白縁の紺の点）がMAP推定 $(0.8, 0.6)^\top$ である。赤点 $\bm{w}^*$ と緑点 $\bm{0}$ を結ぶ線分の上にはなく、灰色の軌跡の上にある。
+  灰色の一点鎖線は、$\tau^2$ を $\infty$ から $0$ まで動かしたときのMAP推定の軌跡で、図\ref{fig:ridge-path}左のリッジ解の軌跡と同じものである。}
+  \label{fig:ch9-map-contour}
+\end{figure}
+
+左の赤い楕円と中央の緑の円は、第6回の図\ref{fig:ridge-path}左に描かれていた「二乗誤差の等高線」と「$\|\bm{w}\|$ が一定の円」と同じ曲線である。
+第6回ではこれらを損失と罰則の等高線として見た。本章では、同じ曲線を、尤度（$\bm{w}$ の関数）と事前分布の密度という2つの\textbf{山の等高線}として見ている。
+高さの読み方が逆になっていることに注意する。損失は低いほどよく、尤度や密度は高いほどよい。負の対数をとると山が谷に変わるので、損失の谷底は密度の頂上である。
+事後分布（右）は2つの山の積であり、その頂上は、尤度の頂上 $\bm{w}^*$ と事前分布の頂上 $\bm{0}$ の両方に引かれた位置にくる。
+1変数では、頂上は必ず $\hat{w}$ と $0$ の間にあった。2次元以上では、頂上が $\bm{w}^*$ と $\bm{0}$ を結ぶ線分の上にあるとは限らない。
+実際この例では、$\bm{w}^* = (7/6, 1/2)^\top$ から $(0.8, 0.6)^\top$ へ、切片 $w_0$ は小さくなるが、傾き $w_1$ は $0.5$ から $0.6$ へ\textbf{大きく}なっている。
+第6.2.3項で「$\bm{w}_\lambda$ は $\bm{w}^*$ と $\bm{0}$ を結ぶ直線上を動くわけではない」と注意したとおりである。
+$0$ へ縮むのは、元の座標の各成分 $w_0, w_1$ ではなく、$\bm{X}^\top\bm{X}$ の固有ベクトル $\bm{v}_i$（固有値 $d_i$）の向きの成分である。式\eqref{eq:ridge-eig}より
+\begin{equation*}
+  \bm{v}_i^\top\bm{w}_\lambda = \frac{d_i}{d_i + \lambda}\,\bm{v}_i^\top\bm{w}^*
+\end{equation*}
+であり、固有ベクトルの向きごとに、1変数の式\eqref{eq:ch9-weighted}と同じ縮小が起きている。
+縮小率は向きによって違い、$d_i$ の小さい向き（データが決めにくい向き）ほど強く縮むので、軌跡は直線にならずに曲がる。
+どの向きの成分も絶対値が小さくなるので、ノルム $\|\bm{w}\|$ は必ず小さくなる（この例では $\|\bm{w}^*\|^2 \approx 1.61$ から $\|\bm{w}_1\|^2 = 1$ へ）。
+$\tau^2$ が大きければ事前分布の山は低く平らで、事後分布の頂上は $\bm{w}^*$ の近くにあり、$\tau^2$ を小さくしていくと頂上は軌跡に沿って $\bm{0}$ へ動く。
+
+右の事後分布は円ではなく、右下がりに傾いた楕円である。
+この形は、MAP推定という1点だけを見ていては分からない情報、すなわち「$\bm{w}$ がどの向きにどれだけ不確かか」を表している。
+これは第9.4節で扱う。
+
+\subsubsection{事前分布は擬似データである}
+
+第8回では、事前分布 $\theta(1 - \theta)$ が「単語を含むメールを1通、含まないメールを1通、あらかじめ見ていたことにする」という\textbf{擬似カウント}として働いた。
+正規分布の事前分布にも、同じ読み方がある。
+
+リッジ回帰の目的関数の罰則項を、成分ごとに $\lambda\|\bm{w}\|^2 = \sum_{j} (0 - \sqrt{\lambda}\,w_j)^2$ と書き直す。
+各項は「出力が $0$、予測が $\sqrt{\lambda}\,w_j$ のときの二乗誤差」の形をしている。
+予測が $\sqrt{\lambda}\,w_j$ になるのは、入力が「第 $j$ 成分だけ $\sqrt{\lambda}$ で他は $0$」のベクトル $\sqrt{\lambda}\,\bm{e}_j$ のときである（$\bm{w}^\top(\sqrt{\lambda}\,\bm{e}_j) = \sqrt{\lambda}\,w_j$）。
+つまり
+\begin{equation}
+  \|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w}\|^2
+  = \underbrace{\sum_{i=1}^{N} (y_i - \bm{w}^\top\tilde{\bm{x}}_i)^2}_{\text{本物のデータ } N \text{ 件}}
+  + \underbrace{\sum_{j=0}^{d} \bigl( 0 - \bm{w}^\top(\sqrt{\lambda}\,\bm{e}_j) \bigr)^2}_{\text{擬似データ } d + 1 \text{ 件}}
+  \label{eq:ch9-pseudo}
+\end{equation}
+であり、\textbf{リッジ回帰は、「入力 $\sqrt{\lambda}\,\bm{e}_j$ に対して出力 $0$」という擬似データを $d + 1$ 件付け足した、ふつうの最小二乗法}である。
+ここでいう擬似データは、計画行列に付け足す\textbf{仮想的な行}である。
+本物のデータの行は $\tilde{\bm{x}}_i^\top = (1, x_i)$ のように第0成分が必ず $1$ だが、擬似データの行 $\sqrt{\lambda}\,\bm{e}_j^\top$ はその形をしていない（$j \geq 1$ では第0成分が $0$ である）。
+したがって、元の入力 $x$ をある値にして観測できるデータとは限らない。「重みの第 $j$ 成分だけを取り出して測った」という仮想の観測である。
+行列で書けば、$\bm{X}$ の下に $\sqrt{\lambda}\,\bm{I}$ を、$\bm{y}$ の下に $\bm{0}$ を継ぎ足した
+\begin{equation}
+  \bm{X}_{\mathrm{aug}} = \begin{pmatrix} \bm{X} \\ \sqrt{\lambda}\,\bm{I} \end{pmatrix}, \qquad
+  \bm{y}_{\mathrm{aug}} = \begin{pmatrix} \bm{y} \\ \bm{0} \end{pmatrix}
+  \label{eq:ch9-aug}
+\end{equation}
+に対する最小二乗法である（演習問題6）。
+先の数値例で $\lambda = 1$ なら、3件のデータの下に「行 $(1, 0)$ で出力 $0$」「行 $(0, 1)$ で出力 $0$」の2行を加えた
+\begin{equation*}
+  \bm{X}_{\mathrm{aug}} = \begin{pmatrix} 1 & 0 \\ 1 & 1 \\ 1 & 2 \\ 1 & 0 \\ 0 & 1 \end{pmatrix}, \qquad
+  \bm{y}_{\mathrm{aug}} = (1, 2, 2, 0, 0)^\top
+\end{equation*}
+の5行の最小二乗法を解けば、$(0.8, 0.6)^\top$ が得られる。
+4行目 $(1, 0)$ はたまたま本物の1件目と同じ形だが、5行目 $(0, 1)$ は「切片の成分が $0$」であり、入力 $x$ をどう選んでも作れない行である。
+
+擬似データの意味を読もう。「第 $j$ 成分だけを入れると出力は $0$ であった」という観測は、「第 $j$ の特徴は出力に効かない（$w_j = 0$）」ことを示唆する証拠である。
+事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ は、\textbf{「どの特徴も効かない」という仮想の観測を、各特徴について1件ずつ持っていること}に相当する。
+入力の大きさ $\sqrt{\lambda} = \sigma/\tau$ がその証拠の強さであり、$\tau$ が小さいほど強い証拠になる。
+本物のデータが少ないうちは擬似データが効いて重みは $0$ の近くにとどまり、本物のデータが増えれば擬似データ $d + 1$ 件の影響は薄れる。
+ラプラス平滑化とまったく同じ仕組みである。
+また、擬似データを加えた $\bm{X}_{\mathrm{aug}}$ は、下半分に $\sqrt{\lambda}\,\bm{I}$ を含むので必ずフルランクである。
+罰則を加えると解がただ一つに定まる（第6.2.2項）ことが、「どの向きについても少なくとも1件の観測がある」こととして理解できる。
+
+
+\subsection{事前分布の形が罰則の形を決める}
+
+前節の導出を振り返ると、罰則が $\|\bm{w}\|^2$ になったのは、事前分布に正規分布を選んだからである。
+正規分布の指数の中身が二乗であったので、負の対数をとると二乗が出てきた。
+事前分布を別の形にすれば、罰則も別の形になる。
+
+\subsubsection{ラプラス分布の事前分布とラッソ}
+
+第6.5.4項で、罰則を $L^1$ ノルム $\|\bm{w}\|_1 = \sum_j |w_j|$ にしたラッソ（式\eqref{eq:lasso}）を学び、
+「どの正則化を使うかは、係数がどんな形をしていると期待するかという事前の想定の表明である」と述べた。
+その想定を事前分布として書き下す。
+重みの各成分が、互いに独立に、位置 $0$、尺度 $b$ のラプラス分布\eqref{eq:ch9-laplace}に従うとする。
+\begin{equation}
+  p(\bm{w}) = \prod_{j=0}^{d} \frac{1}{2b}\exp\!\left( -\frac{|w_j|}{b} \right)
+  = \frac{1}{(2b)^{d+1}} \exp\!\left( -\frac{\|\bm{w}\|_1}{b} \right)
+  \label{eq:ch9-prior-laplace}
+\end{equation}
+負の対数は $-\log p(\bm{w}) = \|\bm{w}\|_1/b + (d + 1)\log(2b)$ であり、今度は $L^1$ ノルムが現れる。
+前節の段階2から段階4をそのままたどる。尤度は変えていないので式\eqref{eq:ch9-nll}を使い、$\bm{w}$ を含まない定数を落として $2\sigma^2$ を掛けると
+\begin{equation}
+  \hat{\bm{w}}_{\mathrm{MAP}}
+  = \operatorname*{arg\,min}_{\bm{w}} \left[ \frac{1}{2\sigma^2}\|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{1}{b}\|\bm{w}\|_1 \right]
+  = \operatorname*{arg\,min}_{\bm{w}} \left[ \|\bm{y} - \bm{X}\bm{w}\|^2 + \frac{2\sigma^2}{b}\|\bm{w}\|_1 \right]
+  \label{eq:ch9-map-lasso}
+\end{equation}
+となる。これはラッソ\eqref{eq:lasso}で $\lambda = 2\sigma^2/b$ としたものである。
+\textbf{ラッソは、ラプラス分布を事前分布としたMAP推定である}。
+ここでも $\lambda$ は「ノイズの分散 $\div$ 事前分布の幅」の形をしており、ノイズが大きいほど、事前分布が狭い（$b$ が小さい）ほど正則化は強い。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/ch9_priors}
+  \caption{正規分布とラプラス分布の事前分布。
+  左端：1つの重み $w$ の事前密度。紺の実線が正規分布、赤の破線がラプラス分布で、分散はどちらも $1$ にそろえてある（$\tau^2 = 1$、$b = 1/\sqrt{2}$）。ラプラス分布は $0$ で尖り、裾が重い。
+  左から2番目：負の対数密度から定数を除いたもの、すなわち罰則。正規分布からは $w^2/(2\tau^2)$、ラプラス分布からは $|w|/b$ が得られる。
+  右の2枚：2つの重み $(w_1, w_2)$ の事前密度の等高線。正規分布では円、ラプラス分布では頂点が座標軸上にあるひし形で、第6回の図\ref{fig:constraint}の制約領域と同じ形である。}
+  \label{fig:ch9-priors}
+\end{figure}
+
+図\ref{fig:ch9-priors}で2つの事前分布を比べる。
+ラプラス分布は正規分布に比べて、$0$ のごく近くの密度が高く、同時に $0$ から遠いところの密度も高い。
+その分、中くらいの大きさの値の密度が低い。
+すなわちラプラス分布の事前分布は、\textbf{「ほとんどの重みは $0$ かそのすぐ近くだが、少数の重みは大きくてよい」}という想定を表している。
+これは第6.5.4項で述べた、ラッソが向いている状況（特徴が数千あって、本当に効いているのは数十だけ）そのものである。
+正規分布は「どの重みも、ほどほどに小さい」という想定であり、特定の重みを $0$ にする理由も、大きな重みを許す理由もない。
+
+MAP推定がちょうど $0$ になる成分をもつ（疎な解になる）理由は、罰則の $0$ の近くでの傾きにある（図\ref{fig:ch9-priors}左から2番目）。
+L2罰則 $w^2/(2\tau^2)$ の傾きは $w/\tau^2$ で、$w$ が $0$ に近づくと傾きも $0$ に近づく。$0$ へ押す力がだんだん弱まるので、重みは小さくなるが、ちょうど $0$ まで押し切られることは一般にはない（最小二乗解の成分がもともと $0$ である場合などを除く）。
+L1罰則 $|w|/b$ の傾きは、$w$ がどれだけ $0$ に近くても $\pm 1/b$ で一定である。
+データの側の「$0$ から離れたい」という力（損失の傾き）がこの一定の力より弱ければ、重みは $0$ まで押し切られる。
+密度の言葉でいえば、ラプラス分布の $0$ での\textbf{尖り}が、事後分布の頂上を $0$ に引き留めている。
+
+切片を含まないモデルで、計画行列の列が互いに直交し、各列のノルムが $1$ である場合（$\bm{X}^\top\bm{X} = \bm{I}$）には、第6.5.4項の結果がそのまま使える。
+切片の列（成分がすべて $1$）を含めると $\bm{X}^\top\bm{X}$ の $(0, 0)$ 成分が $N$ になってこの条件を満たせないので、ここでは切片を除いて考える。
+最小二乗解の成分を $\hat{w}_j$ として
+\begin{align*}
+  \text{正規分布の事前分布：}\quad & w_j = \frac{\hat{w}_j}{1 + \lambda}, & \lambda &= \frac{\sigma^2}{\tau^2} \\
+  \text{ラプラス分布の事前分布：}\quad & w_j = \mathrm{sign}(\hat{w}_j)\max\!\left( |\hat{w}_j| - \frac{\lambda}{2},\ 0 \right), & \frac{\lambda}{2} &= \frac{\sigma^2}{b}
+\end{align*}
+である（後者は軟しきい値処理\eqref{eq:soft-threshold}）。
+例えば $\sigma^2 = 1$、$\tau^2 = 1$、$b = 1$ として、最小二乗解が $\hat{\bm{w}} = (3.0,\ 0.6,\ -1.5)^\top$ であったとする。
+正規分布の事前分布では一律に半分になって $(1.5,\ 0.3,\ -0.75)^\top$、
+ラプラス分布の事前分布では絶対値が $1$ ずつ引かれ、$1$ に満たない成分は $0$ になって $(2.0,\ 0,\ -0.5)^\top$ となる。
+大きな成分 $3.0$ は、ラプラス分布の方が縮みが小さい。裾が重い事前分布は、大きな値を「ありうること」として受け入れるからである。
+
+一点注意しておく。ラプラス分布から重みを生成しても、ちょうど $0$ の値が出ることはない（連続分布で特定の1点をとる確率は $0$ である）。
+成分がちょうど $0$ になるのは、事後分布の\textbf{頂上}（MAP推定）の性質である。
+事前分布は「疎である」と言っているのではなく、「$0$ の近くと遠くの両方に密度がある」と言っているだけで、疎な解はその頂上を選んだ結果として現れる。
+
+\subsubsection{対応表：モデルの仮定と目的関数}
+
+第9.1節と本節の結果をまとめると、目的関数の2つの項は、確率モデルの2つの仮定に一つずつ対応する。
+\begin{equation}
+  \underbrace{-\log p(\bm{w} \mid D)}_{\text{最小化する目的関数}}
+  = \underbrace{-\log p(D \mid \bm{w})}_{\substack{\text{損失} \\ \text{（データのばらつき方の仮定）}}}
+  + \underbrace{\bigl( -\log p(\bm{w}) \bigr)}_{\substack{\text{罰則} \\ \text{（重みについての事前の想定）}}}
+  + \text{定数}
+  \label{eq:ch9-correspondence}
+\end{equation}
+これは第8回の式\eqref{eq:ch8-map-penalty}そのものである。
+表\ref{tab:ch9-correspondence}に、これまでに現れた組み合わせを整理した。
+
+\begin{table}[H]
+  \centering
+  \caption{確率モデルの仮定と、損失・罰則の対応。}
+  \label{tab:ch9-correspondence}
+  \small
+  \begin{tabular}{p{4.9cm}|p{4.7cm}|p{4.0cm}}
+    \hline
+    確率モデルの仮定 & 目的関数に現れる項 & 手法の名前 \\
+    \hline\hline
+    \multicolumn{3}{l}{\textbf{尤度（データのばらつき方）$\to$ 損失}} \\
+    \hline
+    出力に正規分布のノイズ & 二乗誤差 $\|\bm{y} - \bm{X}\bm{w}\|^2/(2\sigma^2)$ & 最小二乗法 \\
+    \hline
+    出力にラプラス分布のノイズ & 絶対誤差 $\sum_i |y_i - \bm{w}^\top\tilde{\bm{x}}_i|/b$ & 最小絶対誤差法 \\
+    \hline
+    出力がベルヌーイ分布（確率 $\sigma(\bm{w}^\top\tilde{\bm{x}})$） & 交差エントロピー & ロジスティック回帰 \\
+    \hline
+    \multicolumn{3}{l}{\textbf{事前分布（パラメータについての想定）$\to$ 罰則}} \\
+    \hline
+    一様（どの値も同程度） & なし（定数） & 最尤推定 \\
+    \hline
+    正規分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ & $\|\bm{w}\|^2/(2\tau^2)$ & L2正則化（リッジ、重み減衰） \\
+    \hline
+    ラプラス分布（尺度 $b$） & $\|\bm{w}\|_1/b$ & L1正則化（ラッソ） \\
+    \hline
+    ベータ分布 $\mathrm{Beta}(2, 2) \propto \theta(1 - \theta)$ & $-\log\theta - \log(1 - \theta)$ & ラプラス平滑化 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+上半分と下半分は自由に組み合わせられる。
+「正規分布のノイズ＋正規分布の事前分布」がリッジ回帰、「正規分布のノイズ＋ラプラス分布の事前分布」がラッソ、
+「ベルヌーイ分布＋正規分布の事前分布」が次項のL2正則化付きロジスティック回帰である。
+第6.5.4項の弾性ネット（罰則が $\lambda_1\|\bm{w}\|_1 + \lambda_2\|\bm{w}\|^2$）は、密度が
+$\exp\!\left( -\dfrac{\lambda_1\|\bm{w}\|_1 + \lambda_2\|\bm{w}\|^2}{2\sigma^2} \right)$ に比例する事前分布にあたる。
+罰則を $2\sigma^2$ で割ったものが負の対数事前密度になる、という換算であり、リッジ回帰の $\lambda = \sigma^2/\tau^2$（$\frac{\|\bm{w}\|^2}{2\tau^2} = \frac{\lambda\|\bm{w}\|^2}{2\sigma^2}$）、ラッソの $\lambda = 2\sigma^2/b$（$\frac{\|\bm{w}\|_1}{b} = \frac{\lambda\|\bm{w}\|_1}{2\sigma^2}$）と同じである。
+
+この表は、正則化を設計するときの考え方を与える。
+罰則の形を決めることは、\textbf{「パラメータはどんな値をとりそうか」を、データを見る前に表明すること}である。
+「一様な事前分布」の行にも注意してほしい。
+罰則を付けないことは「何も仮定しない」ことではなく、「どんなに大きな重みも、小さな重みと同じ程度にありうる」という想定を置くことである。
+第6.2.1項で、バイアス項 $w_0$ は罰則に含めないのが普通であると述べた。
+これは「$w_0$ には平らな事前分布を置き、他の重みには正規分布を置く」ことにあたる。
+出力の平均的な水準がどのあたりにあるかについては事前の見込みをもたない、という表明である
+（実数全体で一様な分布は面積を $1$ にできないので厳密には確率分布ではないが、MAP推定の計算では定数として落ちるので支障はない）。
+
+\subsubsection{分類への適用：L2正則化付きロジスティック回帰}
+
+同じ考え方は回帰に限らない。第8.5節のコラムで扱ったロジスティック回帰に適用してみよう。
+ロジスティック回帰は $P(y = 1 \mid \bm{x}) = \sigma(\bm{w}^\top\tilde{\bm{x}})$ と仮定し（この $\sigma(\cdot)$ はシグモイド関数で、ノイズの標準偏差ではない）、負の対数尤度である交差エントロピー損失
+\begin{equation*}
+  E(\bm{w}) = -\sum_{i=1}^N \Bigl[ y_i \log \sigma(\bm{w}^\top\tilde{\bm{x}}_i) + (1 - y_i)\log\bigl(1 - \sigma(\bm{w}^\top\tilde{\bm{x}}_i)\bigr) \Bigr]
+\end{equation*}
+を最小にする $\bm{w}$ を求めた（最尤推定）。
+ここに事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ を置く。尤度が変わっただけで、事前分布の負の対数は式\eqref{eq:ch9-neglog-prior}のままなので、式\eqref{eq:ch9-correspondence}より
+\begin{equation}
+  \hat{\bm{w}}_{\mathrm{MAP}} = \operatorname*{arg\,min}_{\bm{w}} \left[ E(\bm{w}) + \frac{1}{2\tau^2}\|\bm{w}\|^2 \right]
+  \label{eq:ch9-logistic-map}
+\end{equation}
+となる。交差エントロピー損失にL2罰則を加えたもので、\textbf{L2正則化付きロジスティック回帰}と呼ばれる。
+罰則の係数は $1/(2\tau^2)$ であり、回帰のときの $\sigma^2$ は現れない。ベルヌーイ分布には「ノイズの分散」というパラメータがないからである。
+勾配は、第8.5節のコラムの $\nabla E$ に罰則の勾配 $\bm{w}/\tau^2$ を足して
+\begin{equation}
+  \nabla\!\left[ E(\bm{w}) + \frac{1}{2\tau^2}\|\bm{w}\|^2 \right]
+  = \sum_{i=1}^N \bigl( \sigma(\bm{w}^\top\tilde{\bm{x}}_i) - y_i \bigr)\,\tilde{\bm{x}}_i + \frac{1}{\tau^2}\bm{w}
+  \label{eq:ch9-logistic-grad}
+\end{equation}
+である。勾配降下法の更新は
+\begin{equation}
+  \bm{w} \leftarrow \bm{w} - \eta\left[ \nabla E(\bm{w}) + \frac{1}{\tau^2}\bm{w} \right]
+  = \left( 1 - \frac{\eta}{\tau^2} \right)\bm{w} - \eta\,\nabla E(\bm{w})
+  \label{eq:ch9-logistic-decay}
+\end{equation}
+となり、毎回 $\bm{w}$ を $(1 - \eta/\tau^2)$ 倍に縮めてから損失の勾配で動かす。第6.2.7項の\textbf{重み減衰}（式\eqref{eq:weight-decay}）と同じ形である。
+\textbf{重み減衰とは、重みに正規分布の事前分布を置いたMAP推定を、勾配降下法で実行したもの}である。
+
+ロジスティック回帰では、この事前分布が特に重要になる場面がある。
+データが\textbf{完全に分離できる}場合である。
+1次元の入力で、$y = 0$ のデータが $x = -2, -1$、$y = 1$ のデータが $x = 1, 2$ の4件であるとする（図\ref{fig:ch9-logistic-map}左）。
+対称性から切片は $0$ として、$P(y = 1 \mid x) = \sigma(wx)$ の $w$ だけを考える。
+$y = 1$ のデータの損失は $-\log\sigma(w x_i)$、$y = 0$ のデータの損失は $-\log(1 - \sigma(w x_i)) = -\log\sigma(-w x_i)$ であり（$1 - \sigma(a) = \sigma(-a)$）、
+$-\log\sigma(a) = \log(1 + e^{-a})$ なので、4件の合計は
+\begin{equation}
+  E(w) = 2\log(1 + e^{-w}) + 2\log(1 + e^{-2w})
+  \label{eq:ch9-sep-nll}
+\end{equation}
+である。$w$ を大きくすると $e^{-w}$ も $e^{-2w}$ も小さくなるので、$E(w)$ は単調に減少する。
+$E(1) = 0.88$、$E(3) = 0.10$、$E(10) = 0.00009$ と $0$ に近づき続けるが、$0$ には到達しない。
+\textbf{損失を最小にする $w$ は存在せず、最尤推定は $w \to \infty$ に発散する}（図\ref{fig:ch9-logistic-map}中央の赤線）。
+$w$ が大きいほどシグモイド関数は階段に近づき、訓練データに対する予測確率は $0$ と $1$ に近づく。
+データが完全に分離できているので、「$x > 0$ なら確率 $1$ で $y = 1$」と言い切るのが尤度を最大にするのである。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/ch9_logistic_map}
+  \caption{完全に分離できるデータでのロジスティック回帰。
+  左：青丸が $y = 0$ のデータ（$x = -2, -1$）、赤い四角が $y = 1$ のデータ（$x = 1, 2$）。赤の実線は $w = 1, 3, 10$ のときの $\sigma(wx)$ で、濃い線ほど $w$ が大きく、階段に近づく。紺の破線は事前分布 $\mathcal{N}(0, \tau^2)$（$\tau^2 = 4$）を置いたMAP推定 $w = 1.72$。
+  中央：$w$ の関数として見た目的関数。赤が損失（式\eqref{eq:ch9-sep-nll}）、緑の破線が罰則 $w^2/(2\tau^2)$、紺がその和である。損失だけでは最小点がないが、罰則を足すと $w = 1.72$ に最小点ができる。
+  右：$w = 0$ から始めた勾配降下法での $w$ の推移。罰則なし（赤）では反復を続けるかぎり増え続け、罰則あり（紺の破線）では $1.72$ に収束する。}
+  \label{fig:ch9-logistic-map}
+\end{figure}
+
+これは、第8.3.4項の\textbf{ゼロ頻度問題と同じ病気}である。
+ナイーブベイズでは、一度も現れなかった単語に確率 $0$ を与え、重み $w_j = -\infty$ で「この単語があれば絶対に迷惑メールではない」と言い切った。
+ロジスティック回帰では、たまたま分離できた訓練データを見て、重みを無限大にして確率 $0$ と $1$ を言い切る。
+どちらも、\textbf{限られたデータが示した傾向を、最尤推定が「絶対」に格上げしてしまう}現象であり、過学習の一種である。
+特徴の数が多いとき（文書分類では単語の数だけ特徴がある）は、データが完全に分離できることは珍しくない。
+
+処方も同じである。事前分布を置く。
+$\tau^2 = 4$ の事前分布を置くと、目的関数 $E(w) + w^2/8$ は $w = 1.72$（より詳しくは $1.7174$）で最小になる（図\ref{fig:ch9-logistic-map}中央の紺線）。
+このとき $P(y = 1 \mid x = 1) = \sigma(1.72) = 0.85$、$P(y = 1 \mid x = 2) = \sigma(2 \times 1.7174) = \sigma(3.43) = 0.97$ であり、
+「$x$ が正なら $y = 1$ の可能性が高い」という傾向は学びつつ、4件のデータだけで確率 $1$ とは言い切らない。
+ラプラス平滑化が $0/200$ を $1/202$ に直したのと同じ役割を、正規分布の事前分布が果たしている。
+勾配降下法で見ると、罰則なしでは反復を重ねるほど $w$ が増え続ける（図右）。
+途中で反復を打ち切れば $w$ は有限の値で止まるので、第6.2.7項のコラムで見た早期終了が正則化として働くことが、この例でも分かる。
+
+\begin{mlcolumn}{ニューラルネットワークの正則化を事前分布として読む}
+第6.6節で挙げた正則化の技法のいくつかは、事前分布の言葉で読み直せる。
+\begin{itemize}
+  \item \textbf{重み減衰}：上で見たとおり、損失にL2罰則を加えることは、すべての重みに $\mathcal{N}(0, \tau^2)$ の事前分布を置いたMAP推定である。
+    通常の勾配降下法では、これが重み減衰\eqref{eq:ch9-logistic-decay}として実装される。
+    係数（減衰の強さ）を大きくすることは、$\tau^2$ を小さくして「重みは $0$ の近くにある」という想定を強めることにあたる
+  \item \textbf{早期終了}：$\bm{w} = \bm{0}$（あるいは小さな初期値）から出発して途中で止めると、重みは出発点の近くにとどまる。
+    第6.2.7項のコラムでは、線形回帰の二乗誤差について、固有値 $d_i$ の小さい向きの縮小率を比べて $\lambda \approx 1/(2\eta t)$ という近似的な対応を得た。
+    その範囲では、式\eqref{eq:ch9-lambda}を合わせると、$t$ 回で止めることは $\tau^2 \approx 2\eta t\,\sigma^2$ の事前分布にあたる。
+    長く学習するほど、広い事前分布を置いたことになる。
+    ニューラルネットワーク一般でこの式が成り立つわけではなく、「早く止めるほど、狭い事前分布を置くことに近い」という定性的な対応として読む
+  \item \textbf{事前学習と微調整}：大規模なデータで学習済みの重み $\bm{w}_0$ から出発し、手元の少量のデータで少しだけ学習し直す方法は、
+    $\bm{0}$ ではなく $\bm{w}_0$ を中心とする事前分布 $\mathcal{N}(\bm{w}_0, \tau^2\bm{I})$ を置くことに近い。
+    この事前分布に対応する罰則は $\|\bm{w} - \bm{w}_0\|^2/(2\tau^2)$ で、「学習済みの重みから離れすぎるな」という制約を表す。
+    ただし、$\bm{w}_0$ から出発するだけでは、この罰則を実際に加えたMAP推定と同じにはならない。
+    少ししか学習しないので結果として $\bm{w}_0$ の近くにとどまる、という早期終了と同じ種類の近似的な対応である
+\end{itemize}
+3つ目の例が示すように、事前分布の中心は $\bm{0}$ である必要はない。
+「データを見る前に知っていること」があれば、それを中心に据えればよい。
+事前分布という見方の利点は、正則化を「重みを小さくする技巧」から「既存の知識を学習に持ち込む一般的な仕組み」へ広げられることにある。
+\end{mlcolumn}
+
+
+\subsection{MAP推定の先へ：事後分布をまるごと使う}
+
+MAP推定は、事後分布の頂上という1点だけを取り出す。
+第8.4節のコラムで整理したとおり、これは「$\bm{w}$ に分布を置くが、最後は1点に潰す」という中間的な立場であった。
+本節では潰さずに、事後分布の全体を使うとどうなるかを概観する。
+これを\textbf{ベイズ線形回帰}（Bayesian linear regression）と呼ぶ。
+得られるものは、\textbf{予測がどれくらい確かなのか}という情報である。
+本節は概念の紹介を目的とし、式は結果を中心に述べる。
+
+\subsubsection{事後分布は正規分布になる}
+
+第9.2.4項の1変数の計算は、多次元でも同じようにできる。
+式\eqref{eq:ch9-neglog-post}より、事後分布は
+\begin{equation*}
+  p(\bm{w} \mid D) \propto \exp\!\left( -\frac{1}{2\sigma^2}\|\bm{y} - \bm{X}\bm{w}\|^2 - \frac{1}{2\tau^2}\|\bm{w}\|^2 \right)
+\end{equation*}
+である。$\|\bm{y} - \bm{X}\bm{w}\|^2 = \bm{y}^\top\bm{y} - 2\bm{y}^\top\bm{X}\bm{w} + \bm{w}^\top\bm{X}^\top\bm{X}\bm{w}$（第6.2.2項）を使って指数の中身を $\bm{w}$ について整理すると
+\begin{equation}
+  -\frac{1}{2}\Bigl[ \bm{w}^\top\bm{A}\bm{w} - 2\bm{c}^\top\bm{w} \Bigr] + \text{定数},
+  \qquad \bm{A} = \frac{1}{\sigma^2}\bm{X}^\top\bm{X} + \frac{1}{\tau^2}\bm{I}, \quad \bm{c} = \frac{1}{\sigma^2}\bm{X}^\top\bm{y}
+  \label{eq:ch9-post-exponent}
+\end{equation}
+となる。1変数の式\eqref{eq:ch9-1d-exponent}の $a$ が行列 $\bm{A}$ に、$c$ がベクトル $\bm{c}$ に替わっただけである。
+平方完成も同じ形でできる。$\bm{m} = \bm{A}^{-1}\bm{c}$ とおくと、$\bm{A}$ が対称なので $\bm{m}^\top\bm{A} = \bm{c}^\top$ であり、
+\begin{equation*}
+  (\bm{w} - \bm{m})^\top\bm{A}(\bm{w} - \bm{m})
+  = \bm{w}^\top\bm{A}\bm{w} - 2\bm{m}^\top\bm{A}\bm{w} + \bm{m}^\top\bm{A}\bm{m}
+  = \bm{w}^\top\bm{A}\bm{w} - 2\bm{c}^\top\bm{w} + \text{定数}
+\end{equation*}
+が成り立つ。よって $p(\bm{w} \mid D) \propto \exp\!\left( -\frac{1}{2}(\bm{w} - \bm{m})^\top\bm{A}(\bm{w} - \bm{m}) \right)$ であり、
+多変量正規分布\eqref{eq:ch7-mvn}と見比べると、平均 $\bm{m}$、共分散行列 $\bm{A}^{-1}$ の正規分布である。
+$\bm{A} = \frac{1}{\sigma^2}(\bm{X}^\top\bm{X} + \lambda\bm{I})$（$\lambda = \sigma^2/\tau^2$）と書けるので、次のようにまとめられる。
+
+\begin{itembox}[l]{線形回帰の事後分布}
+確率モデル\eqref{eq:ch9-model}と事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ のもとで、重みの事後分布は正規分布
+\begin{equation}
+  p(\bm{w} \mid D) = \mathcal{N}(\bm{w} \mid \bm{m}, \bm{S}), \qquad
+  \bm{m} = (\bm{X}^\top\bm{X} + \lambda\bm{I})^{-1}\bm{X}^\top\bm{y} = \bm{w}_\lambda, \qquad
+  \bm{S} = \sigma^2(\bm{X}^\top\bm{X} + \lambda\bm{I})^{-1}
+  \label{eq:ch9-post}
+\end{equation}
+である。平均 $\bm{m}$ はリッジ回帰の解（MAP推定）に一致し、共分散行列 $\bm{S}$ が重みの不確かさを表す。
+\end{itembox}
+
+事前分布が正規分布、尤度も $\bm{w}$ について正規分布の形（指数の中身が $\bm{w}$ の2次式）なので、事後分布も正規分布になった。
+第8.4節のコラムの言葉でいえば、正規分布は線形回帰の尤度に対する\textbf{共役事前分布}である。ベルヌーイ分布に対するベータ分布と同じ関係にある。
+ベータ分布では最頻値（MAP推定）と平均が一致しなかった（図\ref{fig:ch8-mle-map-bayes}の $0.25$ と $0.29$）が、正規分布は対称なので両者が一致する。
+そのため線形回帰では、MAP推定と事後平均の区別は生じない。新しい情報は $\bm{S}$ の側にある。
+
+$\bm{S}$ の中身は、第6.2.5項の固有値分解 $\bm{X}^\top\bm{X} = \bm{Q}\bm{D}\bm{Q}^\top$ で読める。
+$\bm{S} = \sigma^2\bm{Q}(\bm{D} + \lambda\bm{I})^{-1}\bm{Q}^\top$ なので、固有ベクトル $\bm{v}_i$ の向きについての事後分布の分散は
+\begin{equation}
+  \bm{v}_i^\top\bm{S}\,\bm{v}_i = \frac{\sigma^2}{d_i + \lambda}
+  \label{eq:ch9-post-var-eig}
+\end{equation}
+である（第7.6.5項の $\mathrm{Var}[\bm{a}^\top\bm{x}] = \bm{a}^\top\bm{\Sigma}\bm{a}$ を $\bm{a} = \bm{v}_i$ として使った）。1変数の式\eqref{eq:ch9-1d-post}の分散と同じ形である。
+固有値 $d_i$ が大きい向き、すなわちデータがパラメータをしっかり決めている向きでは、分散は小さい。
+$d_i$ が小さい「平らな谷」の向きでは分散は大きいが、$\sigma^2/\lambda = \tau^2$（事前分布の分散）を超えることはない。
+データが何も教えてくれない向きでも、不確かさは事前分布の幅で止まる。
+最小二乗法ではこの向きの分散が $\sigma^2/d_i$ で、$d_i \to 0$ のとき際限なく大きくなった（第6.4.4項）のと対照的である。
+
+数値例（$\sigma^2 = \tau^2 = 1$）では、第6.2.3項で求めた逆行列より
+\begin{equation*}
+  \bm{S} = (\bm{X}^\top\bm{X} + \bm{I})^{-1} = \frac{1}{15}\begin{pmatrix} 6 & -3 \\ -3 & 4 \end{pmatrix}
+  \approx \begin{pmatrix} 0.40 & -0.20 \\ -0.20 & 0.27 \end{pmatrix}
+\end{equation*}
+である。対角成分から、$w_0$ の事後分布の標準偏差は $\sqrt{0.40} \approx 0.63$、$w_1$ は $\sqrt{0.27} \approx 0.52$ と分かる。
+MAP推定 $(0.8, 0.6)^\top$ は、それぞれ $\pm 0.6$、$\pm 0.5$ 程度の不確かさを伴っている。3件のデータではまだ重みはよく決まっていない。
+非対角成分が負（相関係数は $-0.20/\sqrt{0.40 \times 0.27} \approx -0.61$）であることは、図\ref{fig:ch9-map-contour}右の楕円が右下がりに傾いていることに対応する。
+切片 $w_0$ を大きくしても、傾き $w_1$ を小さくすれば、データへの当てはまりはあまり変わらない。その向きに $\bm{w}$ は決まりにくい。
+
+\subsubsection{予測分布}
+
+新しい入力 $\bm{x}_*$ に対する出力 $y_*$ を予測したい。
+MAP推定を使うなら、予測は $\bm{w}_\lambda^\top\tilde{\bm{x}}_*$ という1つの数である。
+ベイズ推定では、$\bm{w}$ についての不確かさを残したまま予測する。
+モデル\eqref{eq:ch9-model}より $y_* = \bm{w}^\top\tilde{\bm{x}}_* + \varepsilon_*$ であり、右辺には不確かなものが2つある。
+事後分布 $\mathcal{N}(\bm{m}, \bm{S})$ に従う $\bm{w}$ と、$\mathcal{N}(0, \sigma^2)$ に従う新しいノイズ $\varepsilon_*$ である。両者は独立である。
+平均は、期待値の線形性より $\mathbb{E}[y_*] = \bm{m}^\top\tilde{\bm{x}}_* + 0$ である。
+分散は、独立な量の和の分散が分散の和であること（式\eqref{eq:ch7-var-sum}）と $\mathrm{Var}[\bm{w}^\top\tilde{\bm{x}}_*] = \tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*$（第7.6.5項）から求まる。
+正規分布に従う量の1次式は再び正規分布に従う（証明は省く）ので、次の結果を得る。
+
+\begin{itembox}[l]{予測分布}
+新しい入力 $\bm{x}_*$ に対する出力 $y_*$ の分布（\textbf{予測分布}、predictive distribution）は
+\begin{equation}
+  p(y_* \mid \bm{x}_*, D) = \mathcal{N}\!\left( y_* \;\middle|\; \bm{m}^\top\tilde{\bm{x}}_*,\ \ \underbrace{\sigma^2}_{\text{ノイズ}} + \underbrace{\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*}_{\text{重みの不確かさ}} \right)
+  \label{eq:ch9-predictive}
+\end{equation}
+である。平均はMAP推定（リッジ回帰）による予測と同じで、分散は2つの項の和になる。
+\end{itembox}
+
+分散の2つの項は、第7.1.1項で挙げた不確かさの種類に対応する。
+第1項 $\sigma^2$ は\textbf{データのノイズ}であり、データをいくら増やしても減らない。
+第2項 $\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*$ は\textbf{パラメータについての知識の不確かさ}であり、データが増えて $\bm{S}$ が小さくなれば $0$ に近づく。
+ただし、件数が増えるだけでは足りず、重みのどの向きについても情報が増える必要がある。
+例えば $x = 0$ での観測だけをいくら増やしても、切片 $w_0$ は決まっていくが、傾き $w_1$ についての情報は増えない。
+このとき $w_1$ の不確かさは残り、第2項は $0$ にならない（第9.4.1項の「データが何も教えてくれない向き」にあたる）。
+第2項は入力 $\bm{x}_*$ に依存する。データがたくさんある付近の入力では小さく、データから遠い入力では大きい。
+
+数値例で計算しよう。$\tilde{\bm{x}}_* = (1, x_*)^\top$ として
+\begin{equation*}
+  \tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_* = \frac{1}{15}\bigl( 6 - 6x_* + 4x_*^2 \bigr)
+\end{equation*}
+である（$\frac{1}{15}(6 \cdot 1 + 2 \cdot (-3) \cdot x_* + 4 x_*^2)$）。
+データのある範囲の $x_* = 1$ では $4/15 \approx 0.27$ で、予測分布は平均 $0.8 + 0.6 \times 1 = 1.4$、分散 $1 + 0.27 = 1.27$ である。
+データ（$x = 0, 1, 2$）から離れた $x_* = 5$ では $76/15 \approx 5.07$ で、平均 $3.8$、分散 $6.07$（標準偏差 $2.46$）となる。
+平均だけを見れば $1.4$ と $3.8$ という2つの数だが、後者は前者よりずっと当てにならない。
+MAP推定はこの違いを区別できず、予測分布はそれを分散として報告する。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/ch9_bayes_linreg}
+  \caption{ベイズ線形回帰（真の重み $(w_0, w_1) = (-0.3, 0.5)$、$\sigma = 0.2$、$\tau^2 = 0.5$）。左から、データなし、1件、4件、20件。
+  上段：重み $(w_0, w_1)$ の分布。濃い順に1、2、3標準偏差の楕円（平均 $\bm{m}$、共分散行列 $\bm{S}$ に対して $(\bm{w} - \bm{m})^\top\bm{S}^{-1}(\bm{w} - \bm{m}) = 1, 4, 9$ となる曲線。図\ref{fig:ch9-map-contour}右と同じ描き方で、内側に入る確率は約 $39\%$、$86\%$、$99\%$）、白縁の紺の点が平均（MAP推定）、赤の十字が真の値である。左端は事前分布で、原点を中心とする円になる（$\tau \approx 0.71$ なので、2、3標準偏差の円は表示範囲の外にある）。
+  下段：対応する予測。黒点がデータ、紺の太線が予測分布の平均（MAP推定の直線）、青の細線は上段の分布から引いた8個の $\bm{w}$ が表す直線、薄い帯は予測分布の平均 $\pm 2$ 標準偏差（式\eqref{eq:ch9-predictive}）、赤の破線は真の直線である。
+  左右の灰色の部分はデータのない範囲（$|x| > 1$）を示す。データが増えると上段の楕円は真の値のまわりに縮み、下段の直線の束はそろい、帯は細くなる。帯はデータから離れるほど広がる。}
+  \label{fig:ch9-bayes-linreg}
+\end{figure}
+
+図\ref{fig:ch9-bayes-linreg}は、データが増えるにつれて事後分布と予測がどう変わるかを示している。
+データがないとき（左端）、重みの分布は事前分布そのものであり、そこから引いた直線は傾きも切片もばらばらである。
+データが1件だけのとき（左から2番目）、上段の事後分布は細長い帯になる。
+1つの点 $(x_1, y_1)$ が教えるのは「直線はこの点の近くを通る」、すなわち $w_0 + w_1 x_1 \approx y_1$ という\textbf{組み合わせ}だけで、切片と傾きを別々には決められないからである。
+下段では、直線の束がデータ点の近くで束ねられ、そこから離れると扇のように開く。
+4件、20件と増えると、楕円は真の値のまわりに縮み、帯は細くなる。
+ただし帯の幅は $0$ にはならず、ノイズの分 $\pm 2\sigma = \pm 0.4$ が残る。
+
+この図は、第7.4.4項の\textbf{逐次更新}（今日の事後分布が明日の事前分布になる）の回帰版でもある。
+式\eqref{eq:ch9-post-exponent}の $\bm{A} = \frac{1}{\sigma^2}\sum_i \tilde{\bm{x}}_i\tilde{\bm{x}}_i^\top + \frac{1}{\tau^2}\bm{I}$ は精度にあたる行列で、
+データが1件加わるたびに $\frac{1}{\sigma^2}\tilde{\bm{x}}_i\tilde{\bm{x}}_i^\top$ が足されていく。
+1変数の式\eqref{eq:ch9-precision}と同じく、\textbf{精度は足し算}であり、まとめて計算しても1件ずつ更新しても同じ事後分布に到達する（演習問題5）。
+
+予測の不確かさを知ることには、実用上の価値がある。
+予測が当てにならないときにそれを自覚できれば、人間に判断を委ねたり、追加のデータを集めたりできる。
+どの入力でデータを取れば不確かさが最も減るかを考えて次の実験を選ぶこともできる。
+医療や自動運転のように、誤った予測の代償が大きい場面では、「分からない」と言えることが予測の正確さと同じくらい重要である。
+
+\begin{mlcolumn}{$\lambda$ をデータから決める：周辺尤度}
+ベイズの枠組みは、$\lambda$ を選ぶ方法も与える。
+式\eqref{eq:ch9-bayes}の分母 $p(D) = \int p(D \mid \bm{w})\,p(\bm{w})\,d\bm{w}$ は、MAP推定では定数として捨てた。
+しかしこの量は $\sigma^2$ と $\tau^2$ に依存しており、「この $\sigma^2$ と $\tau^2$ のもとで、観測したデータ $D$ がどれくらい起こりやすいか」を表す尤度になっている。
+重み $\bm{w}$ を周辺化（積分して消去）した後の尤度なので、\textbf{周辺尤度}（marginal likelihood）または\textbf{エビデンス}（evidence）と呼ぶ。
+周辺尤度を最大にする $\sigma^2$ と $\tau^2$ を選べば、$\lambda = \sigma^2/\tau^2$ がデータから決まる。
+事前分布のパラメータをデータから推定するこの方法は\textbf{経験ベイズ}と呼ばれる。
+
+周辺尤度が適切な $\lambda$ を選べる理由を、直感的に述べておく。
+$\tau^2$ が小さすぎると、事前分布が生み出す $\bm{w}$ はどれも $0$ に近く、観測したデータのような傾きのあるデータはほとんど生まれない。
+$\tau^2$ が大きすぎると、事前分布はあらゆる直線を生み出すので、観測したデータに合う直線に割かれる確率は薄まってしまう。
+周辺尤度は、データを説明できる範囲でなるべく単純な（狭い）事前分布を選ぶ。
+検証データを取り分ける必要がなく、訓練データ全体を使って $\lambda$ を選べるのが利点である。
+一方、確率モデルの仮定（ノイズが正規分布であるなど）が外れていると適切に働かないことがあり、仮定に頼らない交差検証（第6.3節）と使い分けられている。
+\end{mlcolumn}
+
+
+\subsection{頻度論とベイズ}
+
+第0.3節で予告し、第7.1.2項で確率の2つの解釈として導入した\textbf{頻度論}と\textbf{ベイズ}の違いを、ここで整理する。
+本章までに、両方の立場から同じ対象（線形回帰と正則化）を扱ったので、具体的な式の上で比較できる。
+
+\subsubsection{何を確率変数とみなすか}
+
+2つの立場の違いは、突き詰めれば\textbf{何を固定し、何を確率的に動くものとみなすか}にある。
+表\ref{tab:ch9-freq-bayes}に対比をまとめる。
+
+\begin{table}[H]
+  \centering
+  \caption{頻度論とベイズの対比。}
+  \label{tab:ch9-freq-bayes}
+  \small
+  \begin{tabular}{p{2.6cm}|p{5.5cm}|p{5.5cm}}
+    \hline
+    観点 & 頻度論 & ベイズ \\
+    \hline\hline
+    確率の意味 & くり返したときの長期的な割合 & 信念の度合い \\
+    \hline
+    パラメータ & 未知だが固定された定数。分布をもたない & 確率変数。知識の不確かさを分布で表す \\
+    \hline
+    データ & 確率変数。取り直せば違う値になる & 観測した値に固定して条件にする \\
+    \hline
+    推定の結果 & 1つの値（推定値 $\hat{\bm{w}}$） & 分布（事後分布 $p(\bm{w} \mid D)$） \\
+    \hline
+    不確かさの表し方 & データを取り直したときの推定値のばらつき（バイアス、バリアンス、信頼区間） & 事後分布の広がり（事後分散、信用区間） \\
+    \hline
+    事前の知識 & モデルや罰則の選び方として暗黙に入る & 事前分布として明示的に入る \\
+    \hline
+    調整の方法 & 検証データ、交差検証 & 事前分布の選択、周辺尤度 \\
+    \hline
+    本講義での例 & 最小二乗法、リッジ回帰とバイアス--バリアンス分解、最尤推定 & コインの事後分布、MAP推定、ベイズ線形回帰 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+頻度論では、真のパラメータ $\bm{w}$ はどこかに一つ定まっており、ランダムなのはデータである。
+第6.4節のバイアス--バリアンス分解は、まさにこの立場の計算であった。
+「データを取り直したら推定値はどう変わるか」という思考実験（第6.4.1項）を行い、推定値 $\hat{\bm{w}}$ を確率変数として、その平均と分散を求めた。
+
+ベイズでは、データは観測した時点で固定され、不確かなのはパラメータである。
+手元にあるのはこの1組のデータだけであり、「このデータのもとで、$\bm{w}$ はどこにありそうか」を事後分布で答える。
+データを取り直すという仮想は使わない。
+
+なお最尤推定は、パラメータに分布を置かないので頻度論の道具である。
+MAP推定は事前分布を使う点でベイズ的だが、結果を1点に潰すので、得られるのは頻度論の推定値と同じ「1つの値」である。
+MAP推定がリッジ回帰と一致したのは、この中間的な性格の現れでもある。
+
+\subsubsection{同じ式の2通りの読み方}
+
+リッジ回帰は、どちらの立場からも導かれ、どちらの立場からも正当化される。
+第6.4.3項と第9.2.4項で扱った1変数モデルで、2つの読み方を並べてみよう。
+推定値はどちらも同じ $\hat{w}_\lambda = \sum_i x_i y_i/(d + \lambda)$ である。
+
+\paragraph{頻度論の読み方（第6.4.3項）}
+真の $w$ は固定された定数であり、データ（ノイズ $\varepsilon_i$）が確率的に動く。
+推定値 $\hat{w}_\lambda$ はデータの関数なので確率変数であり、
+\begin{equation}
+  \mathbb{E}[\hat{w}_\lambda] = \frac{d}{d + \lambda}\,w, \qquad
+  \mathrm{Var}[\hat{w}_\lambda] = \frac{\sigma^2 d}{(d + \lambda)^2}
+  \label{eq:ch9-freq-var}
+\end{equation}
+である（式\eqref{eq:bv-ridge}）。罰則は推定値にバイアスを入れるが、バリアンスを減らし、適切な $\lambda$ では推定誤差を小さくする。
+正当化の根拠は、\textbf{くり返し使ったときの平均的な成績}である。
+
+\paragraph{ベイズの読み方（第9.2.4項）}
+データは観測した値に固定されており、$w$ についての知識が分布で表される。
+事前分布 $\mathcal{N}(0, \tau^2)$ をデータで更新した事後分布は
+\begin{equation}
+  p(w \mid D) = \mathcal{N}\!\left( w \;\middle|\; \hat{w}_\lambda,\ \frac{\sigma^2}{d + \lambda} \right)
+  \label{eq:ch9-bayes-var}
+\end{equation}
+である（式\eqref{eq:ch9-1d-post}）。罰則は「重みは $0$ のまわりにある」という事前の知識の表現である。
+正当化の根拠は、\textbf{事前の知識とデータを確率の規則に従って合わせた結論}であることである。
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/ch9_freq_bayes}
+  \caption{1変数モデル（$\bm{x} = (1, 2)$、$\sigma^2 = 1$、$\lambda = 1$）における2つの「分布」。
+  左（頻度論）：真の値を $w = 1$（黒の縦線）に固定し、ノイズを変えて2万通りのデータを作り、それぞれで推定した値のヒストグラム。赤が最小二乗法 $\hat{w}$、紺がリッジ回帰 $\hat{w}_\lambda$ で、実線は理論上の分布である。リッジ回帰は中心が真の値から左にずれる（バイアス）が、散らばりは小さい（バリアンスが小さい）。横軸は\textbf{推定値}である。
+  右（ベイズ）：観測した1組のデータ $\bm{y} = (1, 3)$ を固定したときの、$w$ の事前分布（灰の破線）と事後分布（紺の実線）。塗った部分は事後確率 $95\%$ の区間（信用区間）である。横軸は\textbf{パラメータ}である。}
+  \label{fig:ch9-freq-bayes}
+\end{figure}
+
+図\ref{fig:ch9-freq-bayes}の左右は、どちらも釣鐘型の分布だが、\textbf{別の問いに答える別の分布}である。
+左は「データを取り直したら、推定値はどう散らばるか」に答える。横軸は推定値で、真の値は1本の縦線である。
+右は「このデータを見たいま、パラメータはどこにありそうか」に答える。横軸はパラメータで、データは固定されている。
+分散の式も違う。$\lambda = 1$、$d = 5$、$\sigma^2 = 1$ では、頻度論の分散\eqref{eq:ch9-freq-var}は $5/36 \approx 0.14$、事後分散\eqref{eq:ch9-bayes-var}は $1/6 \approx 0.17$ である。
+$\lambda = 0$（事前分布なし）のときは、どちらも $\sigma^2/d$ で一致する。
+
+2つの分散の差には意味がある。$\lambda = \sigma^2/\tau^2$ より $\lambda\sigma^2 = \lambda^2\tau^2$ であることを使うと
+\begin{equation}
+  \underbrace{\frac{\sigma^2}{d + \lambda}}_{\text{事後分散}}
+  = \frac{\sigma^2 (d + \lambda)}{(d + \lambda)^2}
+  = \underbrace{\frac{\sigma^2 d}{(d + \lambda)^2}}_{\text{バリアンス}}
+  + \underbrace{\frac{\lambda^2\tau^2}{(d + \lambda)^2}}_{\text{バイアス}^2 \text{ で } w^2 \to \tau^2}
+  \label{eq:ch9-var-identity}
+\end{equation}
+と分解できる。第2項は、式\eqref{eq:bv-ridge}のバイアスの二乗 $\lambda^2 w^2/(d + \lambda)^2$ で、真の値の二乗 $w^2$ を事前分布のもとでの平均 $\mathbb{E}[w^2] = \tau^2$ に置き換えたものである。
+この置き換えの意味を、平均を2段階に分けて確かめる。
+まず、真の値 $w$ を固定し、データ（ノイズ）を取り直すことについて平均した推定誤差は、式\eqref{eq:bv-mse}より
+\begin{equation*}
+  \mathbb{E}_{D \mid w}\bigl[ (\hat{w}_\lambda - w)^2 \bigr]
+  = \underbrace{\frac{\lambda^2 w^2}{(d + \lambda)^2}}_{\text{バイアス}^2} + \underbrace{\frac{\sigma^2 d}{(d + \lambda)^2}}_{\text{バリアンス}}
+\end{equation*}
+である。記号 $\mathbb{E}_{D \mid w}$ は「$w$ を固定したときの、データについての平均」を表す。これは頻度論の平均である。
+次に、この結果を、$w$ が事前分布 $\mathcal{N}(0, \tau^2)$ に従うとして $w$ について平均する（$\mathbb{E}_w$ と書く）。
+平均が $0$ なので $\mathbb{E}_w[w^2] = \tau^2$ であり、$\lambda^2\tau^2 = \lambda\sigma^2$ を使うと
+\begin{equation*}
+  \mathbb{E}_{w}\Bigl[ \mathbb{E}_{D \mid w}\bigl[ (\hat{w}_\lambda - w)^2 \bigr] \Bigr]
+  = \frac{\lambda^2\tau^2 + \sigma^2 d}{(d + \lambda)^2}
+  = \frac{\sigma^2(\lambda + d)}{(d + \lambda)^2}
+  = \frac{\sigma^2}{d + \lambda}
+\end{equation*}
+となって、事後分散に一致する。
+つまり\textbf{事後分散は、「バイアス$^2$＋バリアンス」（推定誤差、式\eqref{eq:bv-mse}）を、事前分布が想定する $w$ について平均したもの}に等しい。
+内側の平均はデータについて、外側の平均は事前分布についてであり、2つは別の平均である。
+なお、この値がどのデータに対する事後分散とも一致するのは、このモデルの事後分散 $\sigma^2/(d + \lambda)$ が観測値 $y_i$ を含まないからである。一般のモデルでは事後分散はデータごとに変わる。
+頻度論は真の $w$ を一つ固定して推定誤差を測り、ベイズは $w$ が事前分布のとおりに散らばっているとして平均的な誤差を測る。
+第9.2.3項で見た $\lambda^* = \sigma^2/w^2$ と $\lambda = \sigma^2/\tau^2$ の対応は、この関係の現れである。
+2つの立場は対立するものではなく、同じ推定量の性質を別の角度から測っている。
+
+区間の読み方にも同じ違いが現れる。
+ベイズの\textbf{信用区間}（credible interval）は「このデータのもとで、$w$ がこの区間にある確率が $95\%$」という、パラメータについての直接の主張である（図右の塗った部分、$[0.37, 1.97]$）。
+正規分布では、平均 $\pm 1.96$ 標準偏差の範囲に確率 $95\%$ が入る（第7回の「約 $\pm 2$ 標準偏差」の、より正確な値である）。
+事後分布は平均 $7/6$、分散 $1/6$ の正規分布なので、区間は $7/6 \pm 1.96\sqrt{1/6} = 1.167 \pm 0.800$ と計算できる。
+頻度論の\textbf{信頼区間}（confidence interval）は「データを取り直してこの手順で区間を作ることをくり返すと、そのうち $95\%$ の区間が真の値を含む」という、手順についての主張である。
+頻度論では $w$ は定数なので、「$w$ がこの区間にある確率」という言い方はできない。
+日常的には前者の意味で読まれることが多いが、その読み方が許されるのはベイズの区間である。
+
+\subsubsection{事前分布をどう考えるか}
+
+ベイズへの古典的な批判は、\textbf{事前分布が主観的である}というものである。
+同じデータを見ても、事前分布が違えば結論が違う。客観的であるべき推論に、分析者の思い込みが入ってよいのか、という批判である。
+本章の内容を踏まえると、これには次のように答えられる。
+
+第一に、仮定を置いているのは頻度論も同じである。
+リッジ回帰で $\lambda\|\bm{w}\|^2$ という罰則を選ぶこと、線形モデルを選ぶこと、二乗誤差を選ぶことは、どれもデータを見る前の判断である。
+本章で見たとおり、罰則を選ぶことは事前分布を選ぶことと数学的に同じであった。
+罰則を付けないという選択も、平らな事前分布という一つの想定である。
+ベイズは仮定を\textbf{事前分布という形で明示する}ので、仮定が妥当かどうかを議論の対象にできる。
+
+第二に、事前分布の影響はデータが増えれば薄れる。
+図\ref{fig:ch9-prior-post-1d}(c) や第7回の図\ref{fig:ch7-coin-posterior}で見たとおり、データの精度が事前分布の精度を圧倒すれば、どんな事前分布から始めても事後分布はほぼ同じになる。
+事前分布が効くのは、データが少ないとき、あるいはパラメータが多くてデータが決めきれない向きがあるときである。
+そのような状況こそ最尤推定が破綻する状況（ゼロ頻度問題、多重共線性、完全分離）であり、事前分布が必要とされる場面である。
+
+第三に、事前分布はデータで検証できる。
+事前分布の幅 $\tau^2$（すなわち $\lambda$）を交差検証で選ぶことは、「どの事前分布が未知のデータの予測に役立つか」を頻度論の道具で確かめることである。
+実務では、ベイズの考え方でモデルと罰則を設計し、頻度論の道具でその性能を検証する、という併用がふつうに行われる。
+
+一方、ベイズの側の難しさも述べておく。
+事後分布が本章のようにきれいな式で求まるのは、正規分布と線形モデルのような特別な組み合わせ（共役）に限られる。
+ロジスティック回帰やニューラルネットワークでは事後分布は閉じた式にならず、近似計算が必要になり、計算の負担が大きい。
+MAP推定が広く使われるのは、事前分布の利点を取り入れつつ、計算は最適化で済むからである。
+
+\subsubsection{現代の機械学習との関係}
+
+本章の対応は、現代の深層学習の中にもそのまま生きている。
+大規模言語モデルは「次の単語の予測確率」の負の対数尤度（交差エントロピー）を損失として学習する。これは最尤推定である（第8.3.1項）。
+そこに重み減衰を加えて学習するのが標準である。
+損失にL2罰則を足し、それを通常の（確率的）勾配降下法で最小化する場合、これは重みに正規分布の事前分布を置いたMAP推定である（第9.3.3項）。
+ただし、実際によく使われる Adam では、重み減衰を歩幅調整の外で掛ける流儀（AdamW、第6.2.7項）が主流で、これは罰則を損失に足すことと一致しない。
+この場合、MAP推定との対応はそのままは成り立たず、「重みを $\bm{0}$ の近くに保つ」という考え方を共有するにとどまる。
+したがって現在の主流の学習法は、本章の言葉でいえば\textbf{「カテゴリ分布の尤度＋正規分布の事前分布」のMAP推定}を確率的勾配降下法（第5回）で実行したもの、あるいはそれに近い手続きとして読める。
+
+MAP推定の先、すなわち予測の不確かさを扱うことは、深層学習では今も研究が続いている課題である。
+ニューラルネットワークが、学習データと似ていない入力に対しても高い確信度で誤った答えを返すことはよく知られている。
+1点に潰した重みでは、図\ref{fig:ch9-bayes-linreg}の帯のような「データから離れると不確かになる」という情報が失われるからである。
+初期値を変えて学習した複数のモデルの予測のばらつきを見る方法（アンサンブル）などは、事後分布から複数の $\bm{w}$ を引いて予測を比べること（図\ref{fig:ch9-bayes-linreg}の青い直線の束）の近似と見ることができる。
+
+本講義の立場をまとめておく。
+頻度論とベイズは、どちらか一方を選ばなければならない信条ではなく、\textbf{同じ問題を照らす2つの見方}である。
+損失最小化の見方は、計算の方法（正規方程式、勾配降下法）と、性能の測り方（汎化誤差、交差検証、バイアス--バリアンス）を与える。
+確率モデルの見方は、損失と罰則の\textbf{意味}と、それらを設計する指針、そして不確かさの表し方を与える。
+一つの手法を両方の言葉で説明できることが、その手法を理解しているということである。
+
+
+\subsection{まとめ}
+
+\begin{itemize}
+  \item 線形回帰の\textbf{確率モデル}：$y_i = \bm{w}^\top\tilde{\bm{x}}_i + \varepsilon_i$、$\varepsilon_i \sim \mathcal{N}(0, \sigma^2)$。
+    最尤推定は最小二乗法に一致し、ノイズの分散の最尤推定は残差の二乗の平均 $\hat{\sigma}^2 = \frac{1}{N}\|\bm{y} - \bm{X}\bm{w}^*\|^2$ である
+  \item \textbf{損失関数はノイズの分布の仮定}である。正規分布なら二乗誤差、ラプラス分布なら絶対誤差（外れ値に強い）、ベルヌーイ分布なら交差エントロピー
+  \item 重みに事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ を置くと、負の対数は $\|\bm{w}\|^2/(2\tau^2)$＋定数。
+    \textbf{MAP推定はリッジ回帰に一致}し、$\lambda = \sigma^2/\tau^2$（ノイズの分散 $\div$ 事前分布の分散）である。
+    導出は「ベイズの定理 $\to$ 負の対数 $\to$ 定数を落とす $\to$ $2\sigma^2$ を掛ける」の4段階
+  \item $\lambda$ はデータの信頼度と事前の見込みの強さの釣り合いを表す。ノイズが大きいほど、事前分布が狭いほど正則化は強い。
+    $\tau^2 \to \infty$ で最尤推定、$\tau^2 \to 0$ で $\bm{w} = \bm{0}$
+  \item 1変数では、事後分布の\textbf{精度（分散の逆数）はデータの精度と事前分布の精度の和}であり、
+    事後平均は精度で重み付けした平均である。縮小率 $d/(d + \lambda)$ はデータの精度が全体に占める割合
+  \item 事前分布は\textbf{擬似データ}として働く。リッジ回帰は「入力 $\sqrt{\lambda}\,\bm{e}_j$、出力 $0$」のデータを加えた最小二乗法であり、ラプラス平滑化の擬似カウントと同じ仕組みである
+  \item \textbf{事前分布の形が罰則の形を決める}。ラプラス分布の事前分布はL1正則化（ラッソ、$\lambda = 2\sigma^2/b$）になり、$0$ での尖りが疎な解を生む。
+    罰則を付けないことは平らな事前分布を置くことである
+  \item ロジスティック回帰に正規分布の事前分布を置くとL2正則化付きロジスティック回帰になり、勾配降下法では\textbf{重み減衰}になる。
+    完全に分離できるデータでは最尤推定の重みが発散する（ゼロ頻度問題と同じ病気）が、事前分布がこれを防ぐ
+  \item 事後分布をまるごと使う\textbf{ベイズ線形回帰}では、事後分布は $\mathcal{N}(\bm{w}_\lambda, \sigma^2(\bm{X}^\top\bm{X} + \lambda\bm{I})^{-1})$、
+    予測分布の分散は $\sigma^2 + \tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*$（ノイズ＋重みの不確かさ）であり、データから離れた入力ほど予測は不確かになる
+  \item \textbf{頻度論}はパラメータを定数、データを確率変数とみなし、データを取り直したときの推定値のばらつきで不確かさを測る。
+    \textbf{ベイズ}はデータを固定し、パラメータを確率変数とみなして事後分布で不確かさを表す。
+    リッジ回帰はどちらの立場からも導かれ、両者は同じ手法を別の角度から説明している
+\end{itemize}
+
+本章で、第1回から第6回の損失最小化の流れと、第7回・第8回の確率とベイズの流れが一つにつながった。
+損失は尤度から、罰則は事前分布から生まれ、正則化係数 $\lambda$ は2つの分散の比として意味をもつ。
+第0.1節で掲げた「機械学習の数理的基盤」のうち、モデル、損失、最適化、正則化、確率という部品がここまでで揃ったことになる。
+
+次回（第10回）からは、これらの部品を使って新しいモデルを組み立てる。
+最初に扱う\textbf{サポートベクターマシン}は、2つのクラスを分ける境界のうち、データから最も離れたもの（マージンが最大のもの）を選ぶ分類器である。
+その定式化は $\|\bm{w}\|^2$ の最小化となり、本章で事前分布として読んだノルムの二乗が、今度は幾何学的な「余裕」の量として現れる。
+解くための道具は、第6.5節で導入し第8.3.3項でも使ったラグランジュ乗数法である。
+
+
+\subsection{演習問題}
+
+\begin{enumerate}
+
+  \item \textbf{ノイズの仮定と損失}\quad
+    \begin{enumerate}
+      \item 確率モデル\eqref{eq:ch9-model}の負の対数尤度が式\eqref{eq:ch9-nll}になることを、式\eqref{eq:ch7-gauss-log}を用いて導け。
+        また、$\bm{w}$ についての最尤推定が $\sigma^2$ の値によらないことを説明せよ
+      \item $\bm{X}$ の行が $(1, 0), (1, 1), (1, 2)$、$\bm{y} = (1, 2, 2)^\top$ のとき、最小二乗解は $\bm{w}^* = (7/6, 1/2)^\top$ である。
+        残差 $\bm{y} - \bm{X}\bm{w}^*$ を求め、式\eqref{eq:ch9-sigma-ml}からノイズの分散の最尤推定 $\hat{\sigma}^2_{\mathrm{ML}}$ を計算せよ
+      \item 入力のないモデル $y_i = w + \varepsilon_i$ を考える。データ $\{1, 2, 3, 4, 100\}$ に対して、
+        二乗誤差の和 $\sum_i (y_i - w)^2$ を最小にする $w$ と、絶対誤差の和 $\sum_i |y_i - w|$ を最小にする $w$ をそれぞれ求めよ。
+        後者については、$w$ がデータの値と一致しないところで $\frac{d}{dw}\sum_i |y_i - w| = (y_i < w \text{ である個数}) - (y_i > w \text{ である個数})$ となることを用いよ
+      \item (c) の結果から、正規分布のノイズとラプラス分布のノイズのどちらを仮定した方が外れ値の影響を受けにくいか。図\ref{fig:ch9-noise-model}中央の裾の違いと関連づけて説明せよ
+    \end{enumerate}
+
+  \item \textbf{MAP推定の導出}\quad
+    確率モデル\eqref{eq:ch9-model}に事前分布を置いたMAP推定を、本文の4段階に沿って自分の手で導出せよ。
+    \begin{enumerate}
+      \item 事前分布 $\mathcal{N}(\bm{0}, \tau^2\bm{I})$ の負の対数が式\eqref{eq:ch9-neglog-prior}になることを、成分ごとの正規分布の積から示せ
+      \item 負の対数事後確率\eqref{eq:ch9-neglog-post}を書き、$\bm{w}$ を含まない項を落として $2\sigma^2$ を掛けると式\eqref{eq:ch9-map-obj}になることを示せ。
+        正の定数を掛けても最小点が変わらない理由を一言で述べよ
+      \item 事前分布の中心を $\bm{0}$ ではなく $\bm{m}_0$ にした $\mathcal{N}(\bm{m}_0, \tau^2\bm{I})$ の場合、MAP推定が
+        $\|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w} - \bm{m}_0\|^2$（$\lambda = \sigma^2/\tau^2$）の最小化になることを示せ
+      \item (c) の目的関数の勾配を $\bm{0}$ とおき、解が $\bm{w} = (\bm{X}^\top\bm{X} + \lambda\bm{I})^{-1}(\bm{X}^\top\bm{y} + \lambda\bm{m}_0)$ であることを示せ。
+        $\lambda \to \infty$ と $\lambda \to 0$ のとき、解はそれぞれ何に近づくか。ただし $\bm{X}$ の列は線形独立（$\bm{X}^\top\bm{X}$ が正則）とする
+    \end{enumerate}
+
+  \item \textbf{$\lambda = \sigma^2/\tau^2$ を数値で確かめる}\quad
+    問1(b) のデータを用いる。$\bm{X}^\top\bm{X} = \begin{pmatrix} 3 & 3 \\ 3 & 5 \end{pmatrix}$、$\bm{X}^\top\bm{y} = (5, 6)^\top$ である。
+    \begin{enumerate}
+      \item $\sigma^2 = 1$、$\tau^2 = 0.25$ のとき $\lambda$ を求め、MAP推定を式\eqref{eq:ch9-map-sol}で計算せよ
+      \item $\sigma^2 = 4$、$\tau^2 = 1$ のときのMAP推定は、(a) と比べてどうなるか。計算せずに答え、理由を述べよ
+      \item 表\ref{tab:ridge-example}の $\lambda = 100$ の行は、$\sigma^2 = 1$ とするとどのような事前分布に対応するか。
+        その事前分布のもとで、各重みが約 $95\%$ の確率で入ると見込まれる範囲を答え、MAP推定 $(0.047, 0.056)^\top$ と比べよ
+    \end{enumerate}
+
+  \item \textbf{1変数モデルの事後分布}\quad
+    切片のないモデル $y_i = w x_i + \varepsilon_i$、$\varepsilon_i \sim \mathcal{N}(0, 1)$ に、事前分布 $w \sim \mathcal{N}(0, 1)$ を置く。
+    データは $(x_i, y_i) = (1, 2), (2, 3), (2, 5)$ の3件である。
+    \begin{enumerate}
+      \item $d = \sum_i x_i^2$、$\sum_i x_i y_i$、最尤推定 $\hat{w}$ を求めよ
+      \item 事後分布の指数の中身を式\eqref{eq:ch9-1d-exponent}の形に整理し、平方完成によって事後分布の平均と分散を求めよ
+      \item データの精度、事前分布の精度、事後分布の精度を求め、式\eqref{eq:ch9-precision}と式\eqref{eq:ch9-weighted}が成り立つことを確かめよ
+      \item 事前分布を $w \sim \mathcal{N}(0, 1/9)$ に変えると、MAP推定と縮小率はどうなるか
+    \end{enumerate}
+
+  \item \textbf{逐次更新}\quad
+    問4の設定（$\sigma^2 = 1$、事前分布 $\mathcal{N}(0, 1)$）で、データを1件ずつ取り込む。
+    \begin{enumerate}
+      \item 現在の分布が $\mathcal{N}(\mu, 1/a)$（精度 $a$）のとき、データ $(x, y)$ を1件観測したあとの事後分布は、
+        精度 $a + x^2$、平均 $(a\mu + xy)/(a + x^2)$ の正規分布になることを、平方完成で示せ
+      \item (a) を使って、$(1, 2)$、$(2, 3)$、$(2, 5)$ の順に更新し、各段階の平均と精度を求めよ
+      \item 最終結果が問4(b) と一致することを確かめよ。データを取り込む順序を変えても結果が同じになる理由を述べよ
+    \end{enumerate}
+
+  \item \textbf{擬似データとしての事前分布}\quad
+    \begin{enumerate}
+      \item 式\eqref{eq:ch9-aug}の $\bm{X}_{\mathrm{aug}}$、$\bm{y}_{\mathrm{aug}}$ について、
+        $\|\bm{y}_{\mathrm{aug}} - \bm{X}_{\mathrm{aug}}\bm{w}\|^2 = \|\bm{y} - \bm{X}\bm{w}\|^2 + \lambda\|\bm{w}\|^2$ を示せ
+      \item $\bm{X}_{\mathrm{aug}}^\top\bm{X}_{\mathrm{aug}}$ と $\bm{X}_{\mathrm{aug}}^\top\bm{y}_{\mathrm{aug}}$ を計算し、
+        $\bm{X}_{\mathrm{aug}}$ に対する正規方程式がリッジ回帰の方程式\eqref{eq:ridge-normal}に一致することを示せ
+      \item 問1(b) のデータで $\lambda = 1$ とする。拡張した計画行列 $\bm{X}_{\mathrm{aug}}$ の5行と、対応する $\bm{y}_{\mathrm{aug}}$ を書き、MAP推定 $(0.8, 0.6)^\top$ の残差を5行すべてについて求めよ。
+        擬似データの行の残差は何を表しているか
+      \item 第8回のラプラス平滑化における擬似カウントと、本問の擬似データの共通点を説明せよ
+    \end{enumerate}
+
+  \item \textbf{ラプラス分布の事前分布とラッソ}\quad
+    \begin{enumerate}
+      \item ラプラス分布\eqref{eq:ch9-laplace}の密度の積分が $1$ になることを確かめよ
+      \item 事前分布\eqref{eq:ch9-prior-laplace}のもとでのMAP推定が式\eqref{eq:ch9-map-lasso}になること、すなわち $\lambda = 2\sigma^2/b$ のラッソになることを導け
+      \item 切片を含まないモデルで、計画行列の列が互いに直交し、各列のノルムが $1$（$\bm{X}^\top\bm{X} = \bm{I}$）であり、最小二乗解が $\hat{\bm{w}} = (2.0,\ -0.3,\ 0.8)^\top$、$\sigma^2 = 1$ であるとする。
+        正規分布の事前分布（$\tau^2 = 1$）とラプラス分布の事前分布（$b = 2$）のそれぞれについて、MAP推定を求めよ
+      \item (c) の結果を比べ、2つの事前分布が「重みについて何を想定しているか」の違いを説明せよ
+    \end{enumerate}
+
+  \item \textbf{ロジスティック回帰のMAP推定}\quad
+    本文の例（$y = 0$ のデータが $x = -2, -1$、$y = 1$ のデータが $x = 1, 2$、モデルは $P(y = 1 \mid x) = \sigma(wx)$）を考える。
+    \begin{enumerate}
+      \item 損失が式\eqref{eq:ch9-sep-nll}になることを示せ
+      \item $E'(w) = -2\sigma(-w) - 4\sigma(-2w)$ を示し、すべての $w$ で $E'(w) < 0$ であることから、$E(w)$ を最小にする $w$ が存在しないことを説明せよ
+      \item 事前分布 $\mathcal{N}(0, \tau^2)$ を置いたとき、MAP推定が満たす方程式が $2\sigma(-w) + 4\sigma(-2w) = w/\tau^2$ であることを示せ。
+        左辺と右辺のグラフの概形を描き、解がただ一つ存在することを説明せよ
+      \item $\tau^2 = 4$ のとき、$w = 1.72$ が (c) の方程式をほぼ満たすことを数値で確かめよ（$\sigma(-1.72) \approx 0.152$、$\sigma(-3.44) \approx 0.031$）
+      \item この現象と、第8回のゼロ頻度問題の共通点を述べよ
+    \end{enumerate}
+
+  \item \textbf{事後分布と予測分布}\quad
+    問1(b) のデータで $\sigma^2 = \tau^2 = 1$ とする。事後分布は $\bm{m} = (0.8, 0.6)^\top$、$\bm{S} = \frac{1}{15}\begin{pmatrix} 6 & -3 \\ -3 & 4 \end{pmatrix}$ の正規分布である。
+    \begin{enumerate}
+      \item 入力 $x_* = 3$ に対する予測分布の平均と分散を、式\eqref{eq:ch9-predictive}で求めよ
+      \item 重みの不確かさによる分散 $\tilde{\bm{x}}_*^\top\bm{S}\,\tilde{\bm{x}}_*$ を $x_*$ の関数として書き、それが最小になる $x_*$ と最小値を求めよ
+      \item $x_*$ がデータの範囲から離れると予測の分散が大きくなる理由を、図\ref{fig:ch9-bayes-linreg}の直線の束を用いて説明せよ
+      \item 入力 $x = 0, 1, 2$ のそれぞれで独立な観測をくり返し、データを無限に増やしたとき、予測分布の分散は何に近づくか。その理由を、分散の2つの項の意味から説明せよ。
+        また（発展）、$x = 0$ での観測だけを増やした場合、傾き $w_1$ の不確かさは $0$ に近づくか。理由とともに答えよ
+    \end{enumerate}
+
+  \item \textbf{頻度論とベイズ}\quad
+    \begin{enumerate}
+      \item 1変数モデルについて、等式\eqref{eq:ch9-var-identity}を自分の手で確かめよ
+      \item $d = 5$、$\sigma^2 = 1$、$\lambda = 1$ のとき、頻度論の分散\eqref{eq:ch9-freq-var}と事後分散\eqref{eq:ch9-bayes-var}の値を求めよ。
+        2つの分散は、それぞれ「何が動いたときの、何のばらつき」を表しているか
+      \item 「$w$ が区間 $[0.37, 1.97]$ にある確率は $95\%$ である」という主張は、頻度論とベイズのどちらの立場で意味をもつか。理由を述べよ
+      \item 「正則化項を付けない最小二乗法は、事前の仮定を何も置いていないので客観的である」という主張に対して、本章の内容をもとに意見を述べよ
     \end{enumerate}
 
 \end{enumerate}
