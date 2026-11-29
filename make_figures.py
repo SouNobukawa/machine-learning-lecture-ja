@@ -3,7 +3,7 @@
 Note: matplotlib mathtext has no \\bm, so figures use \\boldsymbol (same look).
 
 Usage (from class_ML/):
-    uv run --with matplotlib --with numpy python make_figures.py
+    uv run --with matplotlib --with numpy --with scipy python make_figures.py
 Outputs: figures/*.pdf  (vector graphics, included with \includegraphics)
 """
 from pathlib import Path
@@ -3180,6 +3180,565 @@ def fig_freq_bayes():
     save(fig, "ch9_freq_bayes")
 
 
+# ---------------------------------------------------------------- chapter 10
+def _svm_dual(X, y, C=None):
+    """Solve the SVM dual with SLSQP (small N only). C=None gives the hard margin. Returns w, b, alpha."""
+    from scipy.optimize import minimize
+    N = len(y); K = (X @ X.T) * np.outer(y, y)
+    res = minimize(lambda a: 0.5 * a @ K @ a - a.sum(), np.full(N, 0.01), jac=lambda a: K @ a - 1,
+                   bounds=[(0, C)] * N, constraints=[{"type": "eq", "fun": lambda a: a @ y, "jac": lambda a: y}],
+                   method="SLSQP", options={"ftol": 1e-13, "maxiter": 5000})
+    a = np.clip(res.x, 0, None); a[a < 1e-6 * max(a.max(), 1e-12)] = 0
+    w = (a * y) @ X
+    free = (a > 0) if C is None else (a > 0) & (a < C * (1 - 1e-4))
+    if free.any():
+        b = float(np.mean(y[free] - X[free] @ w))
+    else:  # no point strictly on the margin: minimise the hinge sum over b
+        cand = y - X @ w
+        b = float(min(cand, key=lambda t: np.maximum(0, 1 - y * (X @ w + t)).sum()))
+    return w, b, a
+
+
+def _line(ax, w, b, c=0.0, xlim=(-10, 10), **kw):
+    """Draw the line w^T x + b = c."""
+    xs = np.array(xlim, float)
+    if abs(w[1]) > 1e-9:
+        ax.plot(xs, (c - b - w[0] * xs) / w[1], **kw)
+    else:
+        ax.plot([(c - b) / w[0]] * 2, xs, **kw)
+
+
+def _two_class(ax, X, y, s=20, labels=True):
+    """Scatter: blue circles for y = -1, red squares for y = +1."""
+    ax.scatter(*X[y < 0].T, s=s, color=BLUE, edgecolor=NAVY, linewidths=0.6, zorder=5, label="$y = -1$" if labels else None)
+    ax.scatter(*X[y > 0].T, s=s, color=RED, marker="s", edgecolor="#7B241C", linewidths=0.6, zorder=5, label="$y = +1$" if labels else None)
+
+
+def _blobs(seed, n=18, gap=1.55, sd=0.62):
+    rng = np.random.default_rng(seed)
+    u = np.array([1.0, 0.6]) / np.hypot(1.0, 0.6)
+    Xn = rng.normal(0, sd, (n, 2)) - gap * u + np.array([3.0, 3.0])
+    Xp = rng.normal(0, sd, (n, 2)) + gap * u + np.array([3.0, 3.0])
+    return np.vstack([Xn, Xp]), np.r_[-np.ones(n), np.ones(n)]
+
+
+def fig_svm_boundaries():
+    """Many separating lines exist; the max-margin one keeps the largest distance to the data."""
+    X, y = _blobs(4)
+    w, b, a = _svm_dual(X, y)
+    nw = np.linalg.norm(w)
+    # other separating lines: rotate the normal and place the offset inside the feasible gap
+    others = []
+    for deg, pos in [(-24, 0.5), (20, 0.5), (8, 0.12)]:
+        t = np.deg2rad(deg); R = np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+        v = R @ (w / nw); p = X @ v
+        lo, hi = p[y < 0].max(), p[y > 0].min()
+        assert hi > lo, "direction does not separate the data"
+        others.append((v, -(lo + pos * (hi - lo)), min(pos, 1 - pos) * (hi - lo)))
+    fig, axes = plt.subplots(1, 3, figsize=(9.9, 3.4))
+    lim = (0.2, 5.8)
+    ax = axes[0]
+    for (v, bb, m), col, ls in zip(others, [GREEN, GRAY, "#B9770E"], ["-", "--", "-."]):
+        _line(ax, v, bb, color=col, lw=1.4, ls=ls)
+    _line(ax, w, b, color=NAVY, lw=1.4, ls=":")
+    _two_class(ax, X, y)
+    ax.set_title("訓練データを分ける直線は無数にある", fontsize=9.5); ax.legend(fontsize=7.5, loc="upper left")
+    ax = axes[1]
+    v, bb, m = others[2]
+    _line(ax, v, bb, color="#B9770E", lw=1.8)
+    for c in (-m, m):
+        _line(ax, v, bb, c=c, color="#B9770E", lw=0.8, ls="--")
+    xx = np.linspace(-10, 10, 2); ax.fill_between(xx, (-m - bb - v[0] * xx) / v[1], (m - bb - v[0] * xx) / v[1], color="#B9770E", alpha=0.15, lw=0)
+    _two_class(ax, X, y, labels=False)
+    ax.set_title(f"データすれすれの境界（マージン {m:.2f}）", fontsize=9.5)
+    ax = axes[2]
+    _line(ax, w, b, color=NAVY, lw=1.9)
+    for c in (-1, 1):
+        _line(ax, w, b, c=c, color=NAVY, lw=0.8, ls="--")
+    ax.fill_between(xx, (-1 - b - w[0] * xx) / w[1], (1 - b - w[0] * xx) / w[1], color=NAVY, alpha=0.12, lw=0)
+    _two_class(ax, X, y, labels=False)
+    ax.scatter(*X[a > 0].T, s=110, facecolor="none", edgecolor=INK_T, linewidths=1.2, zorder=6, label="サポートベクター")
+    ax.set_title(f"マージン最大の境界（マージン {1 / nw:.2f}）", fontsize=9.5); ax.legend(fontsize=7.5, loc="upper left")
+    for ax in axes:
+        ax.set_xlim(*lim); ax.set_ylim(*lim); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    save(fig, "ch10_boundaries")
+
+
+def fig_svm_distance():
+    """Signed distance to a hyperplane, and what scaling (w, b) does."""
+    w = np.array([1.0, 1.0]); b = -3.0; nw = np.linalg.norm(w)
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.0))
+    xx = np.array([-1.0, 6.0])
+    ax = axes[0]
+    ax.fill_between(xx, 3 - xx, 7, color=RED, alpha=0.07, lw=0); ax.fill_between(xx, -2, 3 - xx, color=BLUE, alpha=0.08, lw=0)
+    _line(ax, w, b, color=NAVY, lw=1.9)
+    x = np.array([4.0, 2.0]); foot = x - (w @ x + b) / nw ** 2 * w
+    ax.plot(*np.c_[foot, x], color=INK_T, lw=1.1, ls="--")
+    ax.scatter(*x, s=28, color=INK_T, zorder=6); ax.scatter(*foot, s=22, color="white", edgecolor=INK_T, zorder=6)
+    ax.text(x[0] + 0.12, x[1] + 0.05, "$\\boldsymbol{x} = (4, 2)$", fontsize=8.5)
+    ax.text(foot[0] + 0.22, foot[1] - 0.12, "$\\boldsymbol{x}_\\perp = (2.5, 0.5)$", fontsize=8.5, ha="left", va="top")
+    ax.text(3.55, 1.25, "$r = f(\\boldsymbol{x})/\\|\\boldsymbol{w}\\|$\n$= 3/\\sqrt{2} \\approx 2.12$", fontsize=8, ha="left", va="top")
+    p0 = np.array([1.0, 2.0])
+    ax.annotate("", xy=p0 + w, xytext=p0, arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.6))
+    ax.text(p0[0] + w[0] + 0.05, p0[1] + w[1] + 0.05, "$\\boldsymbol{w} = (1, 1)$\n（法線ベクトル）", fontsize=8.5, color=RED)
+    x2 = np.array([0.0, 0.0]); foot2 = x2 - (w @ x2 + b) / nw ** 2 * w
+    ax.plot(*np.c_[foot2, x2], color=INK_T, lw=1.1, ls="--"); ax.scatter(*x2, s=28, color=INK_T, zorder=6)
+    ax.text(-0.9, -0.55, "$(0, 0)$：$r = -3/\\sqrt{2}$", fontsize=8)
+    ax.text(4.3, 4.4, "$f(\\boldsymbol{x}) > 0$ の側", fontsize=9, color="#7B241C", ha="center")
+    ax.text(0.2, 1.1, "$f(\\boldsymbol{x}) < 0$\nの側", fontsize=9, color=NAVY, ha="center")
+    ax.text(-0.75, 3.95, "$f(\\boldsymbol{x}) = 0$", fontsize=8.5, color=NAVY, rotation=-45, ha="left", va="center")
+    ax.set_title("超平面からの符号付き距離", fontsize=9.5)
+    ax = axes[1]
+    for c in (-2, -1, 0, 1, 2):
+        _line(ax, w, b, c=c, color=NAVY, lw=1.9 if c == 0 else 0.9, ls="-" if c == 0 else "--")
+        px = (c + 3) / 2 - 1.3
+        ax.text(px, c + 3 - px, f"$f = {c}$（$f_2 = {2 * c}$）", fontsize=7, color=INK_T, ha="center", va="center", rotation=-45,
+                bbox=dict(facecolor="white", edgecolor="none", pad=0.6))
+    q0 = np.array([2.5, 0.5]); q1 = q0 + w / nw ** 2
+    ax.annotate("", xy=q1, xytext=q0, arrowprops=dict(arrowstyle="<->", color=RED, lw=1.3))
+    ax.text(q0[0] + 1.85, q0[1] + 0.15, "間隔 $1/\\|\\boldsymbol{w}\\| \\approx 0.71$", fontsize=8.5, color=RED, ha="center", bbox=dict(facecolor="white", edgecolor="none", pad=0.8))
+    ax.text(-0.85, -1.75, "$f(\\boldsymbol{x}) = x_1 + x_2 - 3$、$f_2(\\boldsymbol{x}) = 2x_1 + 2x_2 - 6$\n直線の位置は同じで、値だけが2倍になる", fontsize=8, va="bottom", bbox=dict(facecolor="white", edgecolor="none", pad=1.0))
+    ax.set_title("$f$ の等高線と、$(\\boldsymbol{w}, b)$ を2倍にしたときの値", fontsize=9.5)
+    for ax in axes:
+        ax.set_xlim(-1, 6); ax.set_ylim(-2, 5); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    save(fig, "ch10_distance")
+
+
+_TOY_X = np.array([[2, 2], [4, 2], [0, 2], [2, 0], [0, 0]], float)
+_TOY_Y = np.array([1, 1, -1, -1, -1.0])
+
+
+def fig_svm_toy():
+    """Worked example: candidate boundaries and the max-margin solution with its multipliers."""
+    X, y = _TOY_X, _TOY_Y
+    w, b, a = _svm_dual(X, y)
+    assert np.allclose(w, [1, 1], atol=1e-4) and abs(b + 3) < 1e-4 and np.allclose(a, [1, 0, .5, .5, 0], atol=1e-4)
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.1))
+    ax = axes[0]
+    cands = [((1.0, 1.0), -2.5, GREEN, "--", "A"), ((2.0, 1.0), -4.5, "#B9770E", "-.", "B"), ((1.0, 1.0), -3.0, NAVY, "-", "C")]
+    for (ww, bb, col, ls, name) in cands:
+        ww = np.array(ww); m = (y * (X @ ww + bb)).min() / np.linalg.norm(ww)
+        _line(ax, ww, bb, color=col, lw=1.6, ls=ls, label=f"境界{name}：マージン {m:.3f}")
+    _two_class(ax, X, y, s=46)
+    for i, p in enumerate(X):
+        if y[i] > 0:
+            ax.text(p[0] + 0.13, p[1] + 0.13, f"$\\boldsymbol{{x}}_{i + 1}$", fontsize=9)
+        else:
+            ax.text(p[0] - 0.16, p[1] - 0.12, f"$\\boldsymbol{{x}}_{i + 1}$", fontsize=9, ha="right", va="top")
+    ax.set_title("3つの境界の候補", fontsize=9.5); ax.legend(fontsize=7.5, loc="upper right")
+    ax = axes[1]
+    xx = np.array([-3.0, 7.0])
+    ax.fill_between(xx, 2 - xx, 4 - xx, color=NAVY, alpha=0.12, lw=0)
+    _line(ax, w, b, color=NAVY, lw=1.9)
+    for c in (-1, 1):
+        _line(ax, w, b, c=c, color=NAVY, lw=0.9, ls="--")
+    _two_class(ax, X, y, s=46, labels=False)
+    ax.scatter(*X[a > 0].T, s=190, facecolor="none", edgecolor=INK_T, linewidths=1.3, zorder=6, label="サポートベクター（$\\alpha_i > 0$）")
+    for i, (p, ai) in enumerate(zip(X, ["1", "0", "1/2", "1/2", "0"])):
+        if y[i] > 0:
+            ax.text(p[0] + 0.2, p[1] + 0.16, f"$\\alpha_{i + 1} = {ai}$", fontsize=8.5)
+        else:
+            ax.text(p[0] - 0.22, p[1] - 0.2, f"$\\alpha_{i + 1} = {ai}$", fontsize=8.5, ha="right", va="top")
+    ax.annotate("", xy=(1.0, 3.0), xytext=(0.5, 2.5), arrowprops=dict(arrowstyle="<->", color=RED, lw=1.3))
+    ax.text(1.25, 3.3, "マージン $1/\\|\\boldsymbol{w}\\| \\approx 0.71$", fontsize=8, color=RED, ha="left", va="center")
+    ax.annotate("", xy=(4.0, 0.0), xytext=(3.0, -1.0), arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.5))
+    ax.text(4.12, -0.5, "$\\boldsymbol{w} = (1, 1)$", fontsize=8.5, color=RED)
+    for c, lab in [(1, "$f = +1$"), (0, "$f = 0$"), (-1, "$f = -1$")]:
+        px = -0.95 + 0.5 * c
+        ax.text(px + 0.09, 3 + c - px + 0.09, lab, fontsize=8, color=NAVY, rotation=-45, ha="center", va="center")
+    ax.set_title("マージン最大の解 $f(\\boldsymbol{x}) = x_1 + x_2 - 3$", fontsize=9.5); ax.legend(fontsize=7.5, loc="upper right")
+    for ax in axes:
+        ax.set_xlim(-1.7, 5.6); ax.set_ylim(-1.4, 4.6); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    save(fig, "ch10_toy")
+
+
+def fig_svm_wb_plane():
+    """1-D data: the primal problem drawn in the (w, b) parameter plane."""
+    xd = np.array([-2.0, -1.0, 1.0, 2.0]); yd = np.array([-1, -1, 1, 1.0])
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 4.5))
+    ax = axes[0]
+    xs = np.linspace(-2.8, 2.8, 10)
+    ax.axhline(0, color=INK_T, lw=0.8)
+    for c in (-1, 1):
+        ax.axhline(c, color=GRAY, lw=0.9, ls="--")
+    ax.plot(xs, xs, color=NAVY, lw=1.9, label="解 $f(x) = x$（$w = 1$、$b = 0$）")
+    ax.plot(xs, 2 * xs + 1, color="#B9770E", lw=1.3, ls="-.", label="$f(x) = 2x + 1$（制約は満たすが $w$ が大きい）")
+    ax.plot(xs, 0.5 * xs, color=GREEN, lw=1.3, ls=":", label="$f(x) = 0.5x$（$x = \\pm 1$ で制約を破る）")
+    ax.scatter(xd[yd < 0], np.zeros(2), s=46, color=BLUE, edgecolor=NAVY, zorder=6, label="$y = -1$")
+    ax.scatter(xd[yd > 0], np.zeros(2), s=46, color=RED, marker="s", edgecolor="#7B241C", zorder=6, label="$y = +1$")
+    for xi in xd:
+        ax.plot([xi, xi], [0, xi], color=NAVY, lw=0.8, ls=":"); ax.scatter([xi], [xi], s=14, color=NAVY, zorder=6)
+    ax.text(-0.9, 1.06, "$f = +1$", fontsize=8, color=GRAY, ha="right", va="bottom"); ax.text(1.0, -1.08, "$f = -1$", fontsize=8, color=GRAY, ha="left", va="top")
+    ax.set_xlim(-2.8, 2.8); ax.set_ylim(-3.2, 3.2); ax.set_xlabel("入力 $x$"); ax.set_ylabel("$f(x) = wx + b$")
+    ax.set_title("入力の空間：データと決定関数", fontsize=9.5); ax.legend(fontsize=6.8, loc="upper left")
+    ax = axes[1]
+    ws = np.linspace(-0.5, 3.2, 400)
+    lower = np.maximum(1 - ws, 1 - 2 * ws); upper = np.minimum(ws - 1, 2 * ws - 1)
+    ok = upper >= lower
+    ax.fill_between(ws[ok], lower[ok], upper[ok], color=GREEN, alpha=0.22, lw=0, label="実行可能領域（4本の制約をすべて満たす）")
+    ax.plot(ws, 1 - ws, color=RED, lw=1.5, label="$x = 1$ の制約：$w + b \\geq 1$")
+    ax.plot(ws, 1 - 2 * ws, color=RED, lw=1.0, ls="--", label="$x = 2$ の制約：$2w + b \\geq 1$")
+    ax.plot(ws, ws - 1, color=BLUE, lw=1.5, label="$x = -1$ の制約：$w - b \\geq 1$")
+    ax.plot(ws, 2 * ws - 1, color=BLUE, lw=1.0, ls="--", label="$x = -2$ の制約：$2w - b \\geq 1$")
+    for wc in (0.5, 1.0, 1.5, 2.0, 2.5):
+        ax.axvline(wc, color=GRAY, lw=0.7, ls=":")
+        ax.text(wc, -2.38, f"{wc ** 2 / 2:.3g}", fontsize=7, color=GRAY, ha="center")
+    ax.text(-0.42, -2.38, "$\\frac{1}{2}w^2$ の値：", fontsize=7, color=GRAY, ha="left")
+    ax.scatter([1], [0], s=46, color=NAVY, zorder=7)
+    ax.annotate("解 $(w, b) = (1, 0)$", xy=(1.03, 0.05), xytext=(1.25, 1.75), fontsize=8.5, arrowprops=dict(arrowstyle="->", color=INK_T, lw=0.8))
+    ax.annotate("", xy=(0.0, 0.0), xytext=(1, 0), arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.6))
+    ax.text(-0.02, 0.1, "$-\\nabla f = (-1, 0)$", fontsize=8, color=NAVY, ha="center", va="bottom", bbox=dict(facecolor="white", edgecolor="none", pad=0.5))
+    ax.annotate("", xy=(0.5, -0.5), xytext=(1, 0), arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.3))
+    ax.annotate("", xy=(0.5, 0.5), xytext=(1, 0), arrowprops=dict(arrowstyle="-|>", color=BLUE, lw=1.3))
+    ax.text(0.47, -0.62, "$\\frac{1}{2}\\nabla g_{(x=1)}$", fontsize=8, color=RED, ha="center", va="top", bbox=dict(facecolor="white", edgecolor="none", pad=0.5))
+    ax.text(0.47, 0.62, "$\\frac{1}{2}\\nabla g_{(x=-1)}$", fontsize=8, color=NAVY, ha="center", va="bottom", bbox=dict(facecolor="white", edgecolor="none", pad=0.5))
+    ax.scatter([2], [1], s=30, color="#B9770E", marker="D", zorder=7); ax.text(2.0, 1.2, "$(2, 1)$", fontsize=8, color="#B9770E", ha="center")
+    ax.scatter([0.5], [0], s=34, color=GREEN, marker="x", zorder=8); ax.text(0.27, -0.1, "$(0.5, 0)$", fontsize=7.5, color=GREEN, ha="center", va="top")
+    ax.set_xlim(-0.5, 3.2); ax.set_ylim(-2.5, 2.5); ax.set_xlabel("$w$"); ax.set_ylabel("$b$")
+    ax.set_title("パラメータの空間：制約と目的関数 $\\frac{1}{2}w^2$", fontsize=9.5)
+    ax.legend(fontsize=6.8, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
+    save(fig, "ch10_wb_plane")
+
+
+def fig_lagrange_ineq():
+    """Equality constraint, inactive inequality, active inequality for the same objective."""
+    c = np.array([2.0, 1.0])
+    U1, U2 = np.meshgrid(np.linspace(-0.6, 4.6, 300), np.linspace(-1.2, 3.6, 300))
+    Fv = (U1 - c[0]) ** 2 + (U2 - c[1]) ** 2
+    xx = np.array([-0.6, 4.6])
+    fig, axes = plt.subplots(1, 3, figsize=(10.2, 3.7))
+    cases = [("等式制約 $u_1 + u_2 = 4$", 4.0, "eq", np.array([2.5, 1.5]), "$\\mu = -1$"),
+             ("不等式制約 $u_1 + u_2 \\leq 4$（効いていない）", 4.0, "ineq", np.array([2.0, 1.0]), "$\\mu = 0$"),
+             ("不等式制約 $u_1 + u_2 \\leq 2$（効いている）", 2.0, "ineq", np.array([1.5, 0.5]), "$\\mu = 1$")]
+    for ax, (title, r, kind, sol, mu) in zip(axes, cases):
+        ax.contour(U1, U2, Fv, levels=[0.125, 0.5, 1.125, 2.0, 3.125, 4.5], colors=GRAY, linewidths=0.7)
+        if kind == "ineq":
+            ax.fill_between(xx, -1.2, r - xx, color=GREEN, alpha=0.18, lw=0, label="実行可能領域")
+        ax.plot(xx, r - xx, color=GREEN, lw=1.8, label="$g(\\boldsymbol{u}) = 0$" if kind == "ineq" else "実行可能領域（直線上のみ）")
+        ax.scatter(*c, marker="+", s=80, color=INK_T, zorder=6, linewidths=1.4, label="制約なしの最小点 $(2, 1)$")
+        ax.scatter(*sol, s=40, color=NAVY, zorder=7, label=f"解 $({sol[0]:g}, {sol[1]:g})$、{mu}")
+        gf = 2 * (sol - c)
+        if np.linalg.norm(gf) > 1e-9:
+            tip = sol - 0.42 * gf
+            ax.annotate("", xy=tip, xytext=sol, arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.6))
+            off = (-0.3, 0.12) if gf[0] > 0 else (-0.12, 0.42)
+            ax.text(sol[0] + off[0], sol[1] + off[1], "$-\\nabla f$", fontsize=8.5, color=NAVY, ha="right", va="center")
+        else:
+            ax.text(sol[0], sol[1] - 0.22, "$\\nabla f = \\boldsymbol{0}$", fontsize=8.5, color=NAVY, ha="center", va="top")
+        base = np.array([r - 0.3, 0.3]) if r > 3 else np.array([2.6, -0.6])
+        ax.annotate("", xy=base + 0.6 * np.array([1.0, 1.0]), xytext=base, arrowprops=dict(arrowstyle="-|>", color=GREEN, lw=1.6))
+        ax.text(base[0] + 0.66, base[1] + 0.42, "$\\nabla g$", fontsize=8.5, color=GREEN, ha="left")
+        ax.set_xlim(-0.6, 4.6); ax.set_ylim(-1.2, 3.6); ax.set_aspect("equal"); ax.set_xlabel("$u_1$"); ax.set_ylabel("$u_2$")
+        ax.set_title(title, fontsize=9); ax.legend(fontsize=6.6, loc="upper left")
+    save(fig, "ch10_lagrange")
+
+
+SOFT_SEED = 9
+
+
+def fig_soft_margin():
+    """Overlapping classes: the soft-margin solution for three values of C."""
+    X, y = _blobs(SOFT_SEED, n=20, gap=0.82, sd=0.72)
+    fig, axes = plt.subplots(1, 3, figsize=(9.9, 3.5))
+    xx = np.array([-10.0, 10.0])
+    for ax, C in zip(axes, [100.0, 1.0, 0.03]):
+        w, b, a = _svm_dual(X, y, C)
+        nw = np.linalg.norm(w); m = y * (X @ w + b)
+        ax.fill_between(xx, (-1 - b - w[0] * xx) / w[1], (1 - b - w[0] * xx) / w[1], color=NAVY, alpha=0.12, lw=0)
+        _line(ax, w, b, color=NAVY, lw=1.9)
+        for c in (-1, 1):
+            _line(ax, w, b, c=c, color=NAVY, lw=0.8, ls="--")
+        _two_class(ax, X, y, labels=(C == 100.0))
+        ax.scatter(*X[a > 0].T, s=100, facecolor="none", edgecolor=INK_T, linewidths=1.0, zorder=6, label="サポートベクター" if C == 100.0 else None)
+        mis = m < 0
+        ax.scatter(*X[mis].T, s=60, marker="x", color=INK_T, linewidths=1.3, zorder=7, label="誤分類（$\\xi_i > 1$）" if C == 100.0 else None)
+        ax.set_title(f"$C = {C:g}$：マージン {1 / nw:.2f}、サポートベクター {int((a > 0).sum())} 個\n"
+                     f"違反の合計 $\\sum_i \\xi_i = {np.maximum(0, 1 - m).sum():.1f}$、誤分類 {int(mis.sum())} 件", fontsize=8.5)
+        ax.set_xlim(0.3, 5.7); ax.set_ylim(0.3, 5.7); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    axes[0].legend(fontsize=6.8, loc="lower right")
+    save(fig, "ch10_soft_margin")
+
+
+def fig_svm_losses():
+    """Slack variables read off the value of f, and the hinge loss next to the 0-1 and logistic losses."""
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 3.7), gridspec_kw={"width_ratios": [1.15, 1]})
+    ax = axes[0]
+    ax.axvspan(-1, 1, color=NAVY, alpha=0.10, lw=0)
+    ax.axvline(0, color=NAVY, lw=1.9)
+    for c in (-1, 1):
+        ax.axvline(c, color=NAVY, lw=0.9, ls="--")
+    pos = [(2.1, 2.6, "$\\xi = 0$"), (1.0, 1.9, "$\\xi = 0$（マージン上）"), (0.4, 1.2, "$\\xi = 0.6$"), (-0.7, 0.5, "$\\xi = 1.7$（誤分類）")]
+    for fx, h, lab in pos:
+        ax.scatter([fx], [h], s=46, color=RED, marker="s", edgecolor="#7B241C", zorder=6)
+        if fx < 1:
+            ax.annotate("", xy=(1, h), xytext=(fx, h), arrowprops=dict(arrowstyle="<->", color=RED, lw=1.1))
+        ax.text(max(fx, 1) + 0.12, h, lab, fontsize=8, color="#7B241C", va="center")
+    neg = [(-2.2, -0.6, "$\\xi = 0$", "right"), (-0.5, -1.3, "$\\xi = 0.5$", "right"), (0.6, -2.0, "$\\xi = 1.6$（誤分類）", "right")]
+    for fx, h, lab, ha in neg:
+        ax.scatter([fx], [h], s=46, color=BLUE, edgecolor=NAVY, zorder=6)
+        if fx > -1:
+            ax.annotate("", xy=(-1, h), xytext=(fx, h), arrowprops=dict(arrowstyle="<->", color=NAVY, lw=1.1))
+        ax.text(min(fx, -1) - 0.12, h, lab, fontsize=8, color=NAVY, va="center", ha="right")
+    ax.text(1.12, 3.75, "赤い四角：$y = +1$\n（$f \\geq 1$ にいてほしい）", fontsize=7.8, color="#7B241C", ha="left", va="top")
+    ax.text(-1.12, -2.35, "青丸：$y = -1$\n（$f \\leq -1$ にいてほしい）", fontsize=7.8, color=NAVY, ha="right", va="top")
+    for c, lab in [(-1, "$f = -1$"), (0, "$f = 0$\n（決定境界）"), (1, "$f = +1$")]:
+        ax.text(c, 3.95, lab, fontsize=7.5, color=NAVY, ha="center", va="bottom")
+    ax.set_xlim(-3, 3); ax.set_ylim(-3.4, 3.9); ax.set_yticks([]); ax.set_xticks([-3, -2, -1, 0, 1, 2, 3])
+    ax.set_xlabel("決定関数の値 $f(\\boldsymbol{x}) = \\boldsymbol{w}^\\top\\boldsymbol{x} + b$"); ax.grid(False)
+    ax.set_title("スラック変数 $\\xi_i$：自分の側のマージン境界までの不足分", fontsize=9.5, pad=24)
+    ax = axes[1]
+    m = np.linspace(-3, 3.5, 700)
+    ax.axvspan(1, 3.5, color=GREEN, alpha=0.08, lw=0)
+    ax.plot(m, (m <= 0).astype(float), color=INK_T, lw=1.5, label="0-1 損失（誤分類なら $1$）")
+    ax.plot(m, np.maximum(0, 1 - m), color=RED, lw=2.0, label="ヒンジ損失 $\\max(0, 1 - m)$")
+    ax.plot(m, np.log1p(np.exp(-m)), color=NAVY, lw=1.6, ls="--", label="ロジスティック損失 $\\log(1 + e^{-m})$")
+    ax.scatter([1], [0], s=22, color=RED, zorder=6)
+    ax.annotate("折れ点 $m = 1$\n（微分できない）", xy=(1, 0), xytext=(1.25, 1.25), fontsize=7.8, color=RED, arrowprops=dict(arrowstyle="->", color=RED, lw=0.8))
+    ax.text(2.25, 0.42, "ヒンジ損失は\nちょうど $0$", fontsize=7.8, color=GREEN, ha="center")
+    ax.set_xlim(-3, 3.5); ax.set_ylim(-0.15, 4.2); ax.set_xlabel("$m = y\\,f(\\boldsymbol{x})$（正なら正しく分類）"); ax.set_ylabel("1件あたりの損失")
+    ax.set_title("分類の損失関数の比較", fontsize=9.5); ax.legend(fontsize=7.2, loc="upper right")
+    save(fig, "ch10_losses")
+
+
+def fig_svm_scale():
+    """Scaling (w, b) by k on separable data: boundary fixed, probabilities sharpen, the loss decreases but never reaches 0."""
+    xs = np.array([-2.0, -1.0, 1.0, 2.0]); ys = np.array([-1.0, -1.0, 1.0, 1.0])
+    ks = [(1, 0.35), (3, 0.6), (10, 1.0)]
+    nll = lambda k: np.sum(np.log1p(np.exp(-k * ys * xs)))
+    fig, axes = plt.subplots(1, 3, figsize=(10.4, 3.3))
+    xx = np.linspace(-3, 3, 400)
+    # Left: the decision function k f(x) as a function of x
+    ax = axes[0]
+    ax.axhline(0, color=INK_T, lw=0.8); ax.axvline(0, color=NAVY, lw=1.6, ls=":")
+    for k, al in ks:
+        ax.plot(xx, k * xx, color=RED, lw=1.4, alpha=al, label=f"$k = {k}$")
+        ax.scatter(xs, k * xs, s=12, color=RED, alpha=al, zorder=5)
+    ax.scatter(xs[ys < 0], 0 * xs[ys < 0], s=40, color=BLUE, edgecolor=NAVY, zorder=6)
+    ax.scatter(xs[ys > 0], 0 * xs[ys > 0], s=40, color=RED, marker="s", edgecolor="#7B241C", zorder=6)
+    ax.text(0.12, -8.6, "決定境界 $x = 0$\n（どの $k$ でも同じ）", fontsize=7.5, color=NAVY, va="bottom")
+    ax.set_xlim(-3, 3); ax.set_ylim(-9, 9); ax.set_xlabel("$x$"); ax.set_ylabel("決定関数の値 $k f(x) = kx$")
+    ax.set_title("①決定関数：傾きだけが $k$ 倍になる", fontsize=9.5); ax.legend(fontsize=7.5, loc="upper left")
+    # Middle: predicted probability of y = +1
+    ax = axes[1]
+    ax.axvline(0, color=NAVY, lw=1.6, ls=":"); ax.axhline(0.5, color=INK_T, lw=0.6, ls="--")
+    for k, al in ks:
+        ax.plot(xx, _sigmoid(k * xx), color=RED, lw=1.4, alpha=al, label=f"$k = {k}$")
+        ax.scatter(xs, _sigmoid(k * xs), s=12, color=RED, alpha=al, zorder=5)
+    ax.scatter(xs[ys < 0], 0 * xs[ys < 0], s=40, color=BLUE, edgecolor=NAVY, zorder=6, label="$y = -1$ のデータ")
+    ax.scatter(xs[ys > 0], 0 * xs[ys > 0] + 1, s=40, color=RED, marker="s", edgecolor="#7B241C", zorder=6, label="$y = +1$ のデータ")
+    ax.annotate("$x = 1$ での確率\n$0.73 \\to 0.95 \\to 0.99995$", xy=(1, 0.74), xytext=(0.2, 0.2), fontsize=7, color="#7B241C", arrowprops=dict(arrowstyle="->", color=RED, lw=0.8))
+    ax.set_xlim(-3, 3); ax.set_ylim(-0.08, 1.08); ax.set_xlabel("$x$"); ax.set_ylabel("$P(y = +1 \\mid x) = \\sigma(k f(x))$")
+    ax.set_title("②予測確率：階段に近づく", fontsize=9.5); ax.legend(fontsize=6.8, loc="upper left")
+    # Right: negative log-likelihood as a function of k (log scale)
+    ax = axes[2]
+    kg = np.linspace(0.2, 12, 400)
+    ax.semilogy(kg, [nll(k) for k in kg], color=RED, lw=1.8)
+    for (k, al), lab, dx in zip(ks, ["0.88", "0.10", "0.00009"], [0.5, 0.5, -0.4]):
+        ax.scatter([k], [nll(k)], s=34, color=RED, zorder=6)
+        ax.text(k + dx, nll(k) * (1.5 if dx > 0 else 0.35), f"$E({k}) = {lab}$", fontsize=7.8, color="#7B241C", ha="left" if dx > 0 else "right")
+    ax.text(6.9, 0.08, "下がり続けるが、\nどの $k$ でも正の値\n（$0$ には届かない）", fontsize=7.8, color=NAVY, va="bottom")
+    ax.set_xlim(0, 12); ax.set_ylim(1e-5, 6); ax.set_xlabel("定数倍の大きさ $k$"); ax.set_ylabel("負の対数尤度 $E(k)$（対数目盛）")
+    ax.set_title("③損失：$k$ を大きくするほど小さい", fontsize=9.5)
+    save(fig, "ch10_scale")
+
+
+def fig_svm_stages():
+    """Road map of the three rewriting stages: which of (objective, condition) each stage changes."""
+    yf = "y_i(\\boldsymbol{w}^\\top\\boldsymbol{x}_i + b)"
+    nw = "\\|\\boldsymbol{w}\\|"
+    rows = [
+        ("出発点", "$\\max_{\\boldsymbol{w},\\,b}\\ \\min_i\\ \\dfrac{%s}{%s}$" % (yf, nw), "なし", True, False),
+        ("第1段階の後", "$\\max_{\\boldsymbol{w},\\,b}\\ \\dfrac{1}{%s}$" % nw, "$\\min_i\\ %s = 1$" % yf, True, True),
+        ("第2段階の後", "$\\min_{\\boldsymbol{w},\\,b}\\ \\dfrac{1}{2}%s^2$" % nw, "$\\min_i\\ %s = 1$" % yf, True, False),
+        ("第3段階の後\n（主問題）", "$\\min_{\\boldsymbol{w},\\,b}\\ \\dfrac{1}{2}%s^2$" % nw, "$%s \\geq 1$\n$(i = 1, \\ldots, N)$" % yf, False, True),
+    ]
+    stages = [
+        ("第1段階：$(\\boldsymbol{w}, b)$ の大きさを決める", "定数倍の自由度を使い、最も近いデータで $y_i f = 1$ となる代表だけを考える\n→ 目的関数から $\\min$ が消え、代わりに条件が1つ生まれる"),
+        ("第2段階：最大化を最小化に直す", "$1/\\|\\boldsymbol{w}\\|$ が最大 ⇔ $\\frac{1}{2}\\|\\boldsymbol{w}\\|^2$ が最小\n→ 目的関数だけを書き換える（条件はそのまま）"),
+        ("第3段階：等式の条件を不等式に緩める", "「最小値がちょうど $1$」を「すべて $1$ 以上」に\n→ 条件だけを書き換える（目的関数はそのまま）"),
+    ]
+    fig, ax = plt.subplots(figsize=(9.8, 6.3)); ax.set_axis_off(); ax.set_xlim(0, 10); ax.set_ylim(0, 10.2)
+    xo, wo, xc, wc, h = 1.75, 3.6, 5.75, 4.0, 1.05
+    ys = [8.3, 5.75, 3.2, 0.65]
+    ax.text(xo + wo / 2, 9.75, "目的関数（何を最大・最小にするか）", ha="center", fontsize=9.5, color=NAVY, weight="bold")
+    ax.text(xc + wc / 2, 9.75, "条件（$(\\boldsymbol{w}, b)$ が満たすべきこと）", ha="center", fontsize=9.5, color=NAVY, weight="bold")
+    for i, ((name, obj, con, ch_o, ch_c), y) in enumerate(zip(rows, ys)):
+        ax.text(0.85, y + h / 2, name, ha="center", va="center", fontsize=9, weight="bold")
+        for x, w, txt, ch in [(xo, wo, obj, ch_o), (xc, wc, con, ch_c)]:
+            new = ch and i > 0
+            ax.add_patch(plt.Rectangle((x, y), w, h, fc="#FBE3E0" if new else "#F2F3F4", ec=RED if new else GRAY, lw=1.5 if new else 1.0))
+            ax.text(x + w / 2, y + h / 2, txt, ha="center", va="center", fontsize=10.5 if txt != "なし" else 9.5, color="black" if (new or i == 0) else GRAY)
+    for (title, why), y0, y1 in zip(stages, ys[:-1], ys[1:]):
+        ym = (y0 + y1 + h) / 2
+        ax.annotate("", xy=(0.85, y1 + h + 0.08), xytext=(0.85, y0 - 0.08), arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.6))
+        ax.text(1.75, ym + 0.33, title, fontsize=9.2, color=NAVY, weight="bold", va="center")
+        ax.text(1.75, ym - 0.22, why, fontsize=8, color=INK_T, va="center", linespacing=1.35)
+    save(fig, "ch10_stages")
+
+
+ORANGE = "#B9770E"
+
+
+def _numline(ax, xs, ys, xlim=(-3, 3)):
+    """Draw 1-D labelled data on a number line (blue circles: y = -1, red squares: y = +1)."""
+    xs = np.asarray(xs, float); ys = np.asarray(ys, float)
+    ax.axhline(0, color=INK_T, lw=0.9, zorder=1)
+    ax.scatter(xs[ys < 0], 0 * xs[ys < 0], s=60, color=BLUE, edgecolor=NAVY, zorder=6)
+    ax.scatter(xs[ys > 0], 0 * xs[ys > 0], s=60, color=RED, marker="s", edgecolor="#7B241C", zorder=6)
+    ax.set_xlim(*xlim); ax.set_ylim(-1, 1); ax.set_yticks([]); ax.grid(False); ax.set_xlabel("$x$")
+
+
+def fig_hard_limits():
+    """Two limits of the hard margin: no solution for non-separable data, and sensitivity to one outlier."""
+    fig, axes = plt.subplots(2, 2, figsize=(9.8, 4.6))
+    # (a) non-separable six points
+    ax = axes[0, 0]
+    _numline(ax, [-2, -1, 0.5, -0.5, 1, 2], [-1, -1, -1, 1, 1, 1])
+    ax.annotate("", xy=(0.5, 0.33), xytext=(-0.5, 0.33), arrowprops=dict(arrowstyle="<->", color=INK_T, lw=1.0))
+    ax.text(0, 0.45, "$y = +1$ のデータが\n$y = -1$ のデータより左にある", fontsize=7.8, ha="center", va="bottom")
+    ax.text(-2.9, -0.75, "青丸：$y = -1$　赤い四角：$y = +1$", fontsize=7.5, color=INK_T)
+    ax.set_title("分離できないデータ（6件）", fontsize=9.5)
+    # (b) the two requirements on w do not overlap
+    ax = axes[1, 0]
+    ax.axhline(0, color=INK_T, lw=0.9)
+    ax.plot([1, 4], [0, 0], color=GREEN, lw=7, alpha=0.55, solid_capstyle="butt"); ax.scatter([1], [0], s=40, color=GREEN, zorder=6)
+    ax.plot([-4, -2], [0, 0], color=ORANGE, lw=7, alpha=0.55, solid_capstyle="butt"); ax.scatter([-2], [0], s=40, color=ORANGE, zorder=6)
+    ax.text(2.4, 0.3, "元の4件の制約：$w \\geq 1$", fontsize=8, color=GREEN, ha="center")
+    ax.text(-3.9, 0.3, "加えた2件の制約：$w \\leq -2$", fontsize=8, color="#A04000", ha="left")
+    ax.text(-0.5, -0.62, "両方を満たす $w$ はない（実行可能領域が空）", fontsize=8, color=INK_T, ha="center")
+    ax.set_xlim(-4, 4); ax.set_ylim(-1, 1); ax.set_yticks([]); ax.grid(False); ax.set_xlabel("$w$")
+    ax.set_title("制約が要求する $w$ の範囲", fontsize=9.5)
+    # (c) four points: boundary x = 0, margin 1
+    ax = axes[0, 1]
+    ax.axvspan(-1, 1, color=NAVY, alpha=0.12, lw=0); ax.axvline(0, color=NAVY, lw=1.9)
+    for c in (-1, 1):
+        ax.axvline(c, color=NAVY, lw=0.8, ls="--")
+    _numline(ax, [-2, -1, 1, 2], [-1, -1, 1, 1])
+    ax.annotate("", xy=(1, 0.55), xytext=(0, 0.55), arrowprops=dict(arrowstyle="<->", color=NAVY, lw=1.0))
+    ax.text(0.5, 0.63, "マージン $1$", fontsize=8, color=NAVY, ha="center", va="bottom")
+    ax.text(0.06, -0.8, "境界 $x = 0$", fontsize=8, color=NAVY)
+    ax.set_title("元の4件：$(w, b) = (1, 0)$", fontsize=9.5)
+    # (d) one added point: boundary x = -0.5, margin 1/2
+    ax = axes[1, 1]
+    ax.axvspan(-1, 0, color=NAVY, alpha=0.12, lw=0); ax.axvline(-0.5, color=NAVY, lw=1.9)
+    for c in (-1, 0):
+        ax.axvline(c, color=NAVY, lw=0.8, ls="--")
+    _numline(ax, [-2, -1, 0, 1, 2], [-1, -1, 1, 1, 1])
+    ax.scatter([0], [0], s=230, facecolor="none", edgecolor=ORANGE, linewidths=1.8, zorder=7)
+    ax.annotate("加えた1件\n（$x = 0$、$y = +1$）", xy=(0.1, -0.12), xytext=(0.75, -0.82), fontsize=7.8, color="#A04000", arrowprops=dict(arrowstyle="->", color=ORANGE, lw=0.9))
+    ax.annotate("", xy=(0, 0.55), xytext=(-0.5, 0.55), arrowprops=dict(arrowstyle="<->", color=NAVY, lw=1.0))
+    ax.text(0.1, 0.5, "マージン $1/2$", fontsize=8, color=NAVY, ha="left", va="center")
+    ax.text(-1.08, -0.8, "境界 $x = -0.5$", fontsize=8, color=NAVY, ha="right")
+    ax.set_title("1件加えた5件：$(w, b) = (2, 1)$", fontsize=9.5)
+    fig.tight_layout()
+    save(fig, "ch10_hard_limits")
+
+
+def fig_soft_1d():
+    """Candidates P (w = 1) and Q (w = 0.5) on the non-separable 1-D data: slack as the shortfall of f."""
+    xs = np.array([-2, -1, 0.5, -0.5, 1, 2.0]); ys = np.array([-1, -1, -1, 1, 1, 1.0])
+    fig, axes = plt.subplots(1, 2, figsize=(9.8, 4.0))
+    xx = np.linspace(-3, 3, 10)
+    for ax, (name, w, best) in zip(axes, [("P", 1.0, "$C = 10$"), ("Q", 0.5, "$C = 0.25$")]):
+        f = w * xs; xi = np.maximum(0, 1 - ys * f)
+        ax.axvspan(-1 / w, 1 / w, color=NAVY, alpha=0.10, lw=0)
+        ax.axhline(0, color=INK_T, lw=0.7); ax.axvline(0, color=NAVY, lw=1.6, ls=":")
+        for c in (-1, 1):
+            ax.axhline(c, color=NAVY, lw=0.8, ls="--")
+        ax.plot(xx, w * xx, color=NAVY, lw=1.8)
+        for x, yv, fv, s in zip(xs, ys, f, xi):
+            col, edge = (RED, "#7B241C") if yv > 0 else (BLUE, NAVY)
+            if s > 0:
+                ax.annotate("", xy=(x, yv), xytext=(x, fv), arrowprops=dict(arrowstyle="<->", color=col, lw=1.3, shrinkA=3, shrinkB=0))
+                right = (x > 0) if abs(x) < 0.9 else (x < 0)
+                ax.text(x + (0.1 if right else -0.1), (yv + fv) / 2, f"$\\xi = {s:g}$", fontsize=8, color=edge, ha="left" if right else "right", va="center")
+            ax.scatter([x], [fv], s=46, color=col, marker="s" if yv > 0 else "o", edgecolor=edge, zorder=6)
+        ax.text(-2.95, 1.08, "$f = +1$（$y = +1$ の目標）", fontsize=7.3, color=NAVY, ha="left", va="bottom")
+        ax.text(2.95, -1.08, "$f = -1$（$y = -1$ の目標）", fontsize=7.3, color=NAVY, ha="right", va="top")
+        ax.set_xlim(-3, 3); ax.set_ylim(-2.4, 2.4); ax.set_xlabel("$x$"); ax.set_ylabel("決定関数の値 $f(x)$")
+        ax.set_title(f"{name}：$f(x) = {'' if w == 1 else format(w, 'g')}x$、マージン ${1 / w:g}$\n"
+                     f"$\\sum_i \\xi_i = {xi.sum():g}$、$\\frac{{1}}{{2}}w^2 = {0.5 * w * w:g}$"
+                     f"　→　$J = {0.5 * w * w + 10 * xi.sum():g}$（$C = 10$）、${0.5 * w * w + 0.25 * xi.sum():g}$（$C = 0.25$）\n"
+                     f"{best} のときの解", fontsize=8.6)
+    fig.tight_layout()
+    save(fig, "ch10_soft_1d")
+
+
+def fig_alpha_types():
+    """Soft margin, C = 1: the three kinds of data by multiplier, in input space and in the (y f, alpha) plane."""
+    X, y = _blobs(SOFT_SEED, n=20, gap=0.82, sd=0.72); C = 1.0
+    w, b, a = _svm_dual(X, y, C); m = y * (X @ w + b)
+    bound = a >= C * (1 - 1e-4); free = (a > 0) & ~bound; zero = a == 0
+    fig, axes = plt.subplots(1, 2, figsize=(9.8, 4.2), gridspec_kw={"width_ratios": [1, 1.05]})
+    ax = axes[0]; xx = np.array([-10.0, 10.0])
+    ax.fill_between(xx, (-1 - b - w[0] * xx) / w[1], (1 - b - w[0] * xx) / w[1], color=NAVY, alpha=0.12, lw=0)
+    _line(ax, w, b, color=NAVY, lw=1.9)
+    for c in (-1, 1):
+        _line(ax, w, b, c=c, color=NAVY, lw=0.8, ls="--")
+    _two_class(ax, X, y, labels=False)
+    ax.scatter(*X[zero].T, s=95, facecolor="none", edgecolor=GRAY, linewidths=0.9, zorder=6, label=f"$\\alpha_i = 0$（{int(zero.sum())} 件）")
+    ax.scatter(*X[free].T, s=150, facecolor="none", edgecolor=GREEN, linewidths=2.2, zorder=7, label=f"$0 < \\alpha_i < C$（{int(free.sum())} 件）")
+    ax.scatter(*X[bound].T, s=120, facecolor="none", edgecolor=ORANGE, linewidths=2.0, zorder=7, marker="D", label=f"$\\alpha_i = C$（{int(bound.sum())} 件）")
+    ax.set_xlim(0.3, 5.7); ax.set_ylim(0.3, 5.7); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    ax.set_title("データの位置と乗数の種類（$C = 1$）", fontsize=9.5); ax.legend(fontsize=7.3, loc="lower right")
+    ax = axes[1]
+    ax.axvspan(-1.2, 0, color=RED, alpha=0.07, lw=0); ax.axvspan(0, 1, color=NAVY, alpha=0.10, lw=0)
+    ax.axvline(1, color=NAVY, lw=0.8, ls="--"); ax.axvline(0, color=NAVY, lw=1.6)
+    ax.axhline(C, color=ORANGE, lw=0.9, ls=":"); ax.axhline(0, color=GRAY, lw=0.9, ls=":")
+    for mask, mk, ec, s, lw in [(zero, "o", GRAY, 95, 0.9), (free, "o", GREEN, 150, 2.2), (bound, "D", ORANGE, 120, 2.0)]:
+        ax.scatter(m[mask], a[mask], s=s, facecolor="none", edgecolor=ec, linewidths=lw, marker=mk, zorder=6)
+    ax.scatter(m[y < 0], a[y < 0], s=20, color=BLUE, edgecolor=NAVY, linewidths=0.6, zorder=7)
+    ax.scatter(m[y > 0], a[y > 0], s=20, color=RED, marker="s", edgecolor="#7B241C", linewidths=0.6, zorder=7)
+    ax.text(-0.6, 0.5, "誤分類\n（$\\xi_i > 1$）", fontsize=8, color="#7B241C", ha="center", va="center")
+    ax.text(0.5, 0.5, "帯の内側\n（$0 < \\xi_i \\leq 1$）", fontsize=8, color=NAVY, ha="center", va="center")
+    ax.text(2.6, 0.5, "マージンの境界の外側\n（$\\xi_i = 0$）", fontsize=8, color=INK_T, ha="center", va="center")
+    ax.text(4.55, C + 0.03, "上限 $\\alpha_i = C$", fontsize=7.8, color="#A04000", ha="right", va="bottom")
+    ax.text(1.04, 1.13, "$y_i f = 1$", fontsize=7.8, color=NAVY, ha="left", va="center")
+    ax.text(0.04, 1.13, "$y_i f = 0$", fontsize=7.8, color=NAVY, ha="left", va="center")
+    ax.set_xlim(-1.2, 4.6); ax.set_ylim(-0.12, 1.22); ax.set_xlabel("$y_i f(\\boldsymbol{x}_i)$"); ax.set_ylabel("乗数 $\\alpha_i$")
+    ax.set_title("乗数 $\\alpha_i$ と $y_i f(\\boldsymbol{x}_i)$ の関係", fontsize=9.5)
+    fig.tight_layout()
+    save(fig, "ch10_alpha_types")
+
+
+def fig_subgrad():
+    """Subgradient descent on the hinge objective (C = 1): constant vs decaying step size, and the boundary over iterations."""
+    X, y = _blobs(SOFT_SEED, n=20, gap=0.82, sd=0.72); C = 1.0; T = 10000
+    ws, bs, _ = _svm_dual(X, y, C)
+    J = lambda w, b: 0.5 * w @ w + C * np.maximum(0, 1 - y * (X @ w + b)).sum()
+
+    def run(eta0, decay):
+        w = np.zeros(2); b = 0.0; vals = []; snaps = {}
+        for t in range(1, T + 1):
+            eta = eta0 / np.sqrt(t) if decay else eta0
+            v = y * (X @ w + b) < 1  # violating points only
+            w, b = (1 - eta) * w + eta * C * (y[v, None] * X[v]).sum(0), b + eta * C * y[v].sum()
+            vals.append(J(w, b))
+            if t in (10, 100, 1000, T):
+                snaps[t] = (w.copy(), b)
+        return np.array(vals), snaps
+
+    vc, _ = run(0.01, False); vd, snaps = run(0.1, True)
+    fig, axes = plt.subplots(1, 2, figsize=(9.8, 4.0), gridspec_kw={"width_ratios": [1.15, 1]})
+    ax = axes[0]; tt = np.arange(1, T + 1)
+    ax.loglog(tt, vc, color=RED, lw=1.0, alpha=0.85, label="学習率一定 $\\eta = 0.01$")
+    ax.loglog(tt, vd, color=NAVY, lw=1.7, label="学習率の減衰 $\\eta_t = 0.1/\\sqrt{t}$")
+    ax.axhline(J(ws, bs), color=GREEN, lw=1.2, ls="--", label=f"最小値 $J = {J(ws, bs):.2f}$（双対問題を解いて求めた解）")
+    ax.set_xlabel("反復回数 $t$（対数目盛）"); ax.set_ylabel("目的関数 $J(\\boldsymbol{w}, b)$（対数目盛）")
+    ax.set_title("目的関数の推移", fontsize=9.5); ax.legend(fontsize=7.5, loc="upper right"); ax.set_ylim(8, 400)
+    ax = axes[1]
+    _two_class(ax, X, y, labels=False)
+    for (t, (w, b)), al in zip(sorted(snaps.items()), [0.25, 0.45, 0.7, 1.0]):
+        _line(ax, w, b, color=NAVY, lw=1.6, alpha=al, label=f"$t = {t}$")
+    _line(ax, ws, bs, color=GREEN, lw=1.3, ls="--", label="解")
+    ax.set_xlim(0.3, 5.7); ax.set_ylim(0.3, 5.7); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    ax.set_title("決定境界の推移（学習率の減衰）", fontsize=9.5); ax.legend(fontsize=7.3, loc="lower right")
+    fig.tight_layout()
+    print("subgrad: J*", J(ws, bs), "const last100", vc[-100:].min(), vc[-100:].max(), "decay end", vd[-1],
+          {t: (np.round(w, 2), round(b, 2), round(J(w, b), 2)) for t, (w, b) in snaps.items()}, "exact", ws, bs)
+    save(fig, "ch10_subgrad")
+
+
 if __name__ == "__main__":
     print("generating figures...")
     fig_fit(); fig_error_curve()
@@ -3194,3 +3753,4 @@ if __name__ == "__main__":
     fig_events(); fig_addition(); fig_cond_prob(); fig_total_prob(); fig_test_tree(); fig_gaussian(); fig_expectation(); fig_lln(); fig_coin_likelihood(); fig_coin_update(); fig_coin_posterior()
     fig_gen_disc(); fig_likelihood(); fig_naive_graph(); fig_spam_weights(); fig_loglik(); fig_smoothing(); fig_mle_map_bayes(); fig_gauss_nb(); fig_sigmoid()
     fig_noise_model(); fig_prior_post_1d(); fig_map_contour(); fig_priors(); fig_logistic_map(); fig_bayes_linreg(); fig_freq_bayes()
+    fig_svm_boundaries(); fig_svm_distance(); fig_svm_toy(); fig_svm_wb_plane(); fig_lagrange_ineq(); fig_soft_margin(); fig_svm_losses(); fig_svm_scale(); fig_svm_stages(); fig_hard_limits(); fig_soft_1d(); fig_alpha_types(); fig_subgrad()

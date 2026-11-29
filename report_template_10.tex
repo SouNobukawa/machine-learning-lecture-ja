@@ -1,0 +1,706 @@
+%=====================================================================
+% 機械学習 第10回 演習問題 提出用テンプレート
+%
+% 使い方
+%   1. 下の \学籍番号, \氏名, \提出日 を自分の情報に書き換える
+%      （\提出期限 は書き換えない）
+%   2. 各問題の「解答」枠の中に解答を書く（枠の外の問題文は変更しない）
+%   3. コンパイルして PDF を作成し、PDF を提出する
+%
+% コンパイル方法（ターミナル）
+%   uplatex report_template_10.tex && dvipdfmx report_template_10.dvi
+%
+% Overleaf を使う場合
+%   Menu > Compiler を "LaTeX" にし、プロジェクトに latexmkrc という名前の
+%   ファイルを作って次の3行を書く：
+%     $latex = 'uplatex';
+%     $dvipdf = 'dvipdfmx %O -o %D %S';
+%     $pdf_mode = 3;
+%
+% 提出期限：2026年11月30日（月）
+% ファイル名は  ML10_学籍番号.pdf  として提出すること（例：ML10_2312345.pdf）
+%=====================================================================
+\documentclass[a4paper,dvipdfmx]{jsarticle}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{ascmac}
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+\hypersetup{pdfborder={0 0 0}}
+
+%---- 提出期限（書き換えない）------------------------------------------
+\newcommand{\提出期限}{2026年11月30日（月）}
+%---- 自分の情報を書く -------------------------------------------------
+\newcommand{\学籍番号}{0000000}
+\newcommand{\氏名}{氏名を書く}
+\newcommand{\提出日}{2026年11月30日}
+%----------------------------------------------------------------------
+
+% 解答枠（枠の中に解答を書く）
+\newenvironment{answer}{\begin{itembox}[l]{解答}}{\end{itembox}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE 機械学習　第10回 演習問題}\\[2mm]
+  {\large 提出課題（サポートベクターマシン）}\\[4mm]
+  {\large\textbf{提出期限：\提出期限}}\\[6mm]
+  \begin{tabular}{ll}
+    学籍番号： & \学籍番号 \\
+    氏名：     & \氏名 \\
+    提出日：   & \提出日 \\
+  \end{tabular}
+\end{center}
+
+\vspace{4mm}
+\noindent
+\textbf{注意}
+\begin{itemize}
+  \item 解答は「解答」の枠内に書くこと。枠外の問題文は変更しないこと。
+  \item 計算問題は結果だけでなく途中の式も書くこと。
+    分数や平方根はそのまま答えてよい（例：$1/\sqrt{5}$）。小数で答える場合は有効数字3桁程度でよい。対数は自然対数（$\log = \ln$）である。
+  \item 「導け」「示せ」という問いでは、どの式・性質（勾配を $\bm{0}$ とおく、制約に代入する、相補性条件、$\bm{w}^\top\bm{w} = \|\bm{w}\|^2$ など）を使ったかを明記すること。
+  \item 「確かめよ」という問いには、実際に数値を代入して成り立つことを示すこと。
+    「KKT条件を確かめよ」では、下の再掲1の\textbf{4つの条件を1つずつ}確かめること。
+  \item 「説明せよ」「理由とともに答えよ」という問いには、計算結果だけでなく\textbf{日本語の説明}を書くこと。
+  \item 本章のラベルは $y_i \in \{+1, -1\}$ である（$0/1$ ではない）。
+    $y_i f(\bm{x}_i)$ は、正なら正しい分類、負なら誤分類を表す。
+  \item 似た量を区別すること。$f(\bm{x})$ は\textbf{決定関数の値}、$f(\bm{x})/\|\bm{w}\|$ は境界からの\textbf{符号付き距離}、
+    マージン $\gamma$ は境界から\textbf{最も近い訓練データまでの距離}（片側）である。
+  \item 乗数の記号は、一般の最適化問題（問2、問5）では $\mu$、SVM（問3以降）では $\alpha_i$ を使う。
+    不等式制約は $g(\bm{u}) \leq 0$ の向きに書く約束である。
+  \item 問題文が参照するテキストの式・表は、問題文中か下の再掲に書いてある。
+  \item 数式の書き方は末尾の「LaTeX の書き方」を参照すること。
+\end{itemize}
+
+\vspace{2mm}
+\noindent
+\textbf{再掲1：ハードマージン SVM の主問題と KKT条件}（問3、問4、問6、問7で使う）\\
+決定関数を $f(\bm{x}) = \bm{w}^\top\bm{x} + b$ とする。
+主問題（テキスト式(10.17)）は $\min_{\bm{w}, b} \frac{1}{2}\|\bm{w}\|^2$ subject to $y_i(\bm{w}^\top\bm{x}_i + b) \geq 1$（$i = 1, \ldots, N$）である。
+$(\bm{w}, b)$ がその解であることは、次の4条件をすべて満たす乗数 $\alpha_1, \ldots, \alpha_N$ が存在することと同じである。
+\begin{enumerate}
+  \item \textbf{勾配の条件}：$\bm{w} = \sum_{i=1}^N \alpha_i y_i\,\bm{x}_i$（式(10.34)）、\quad $\sum_{i=1}^N \alpha_i y_i = 0$（式(10.35)）
+  \item \textbf{制約}：$y_i(\bm{w}^\top\bm{x}_i + b) \geq 1$
+  \item \textbf{乗数の符号}：$\alpha_i \geq 0$
+  \item \textbf{相補性条件}：$\alpha_i\bigl[ y_i(\bm{w}^\top\bm{x}_i + b) - 1 \bigr] = 0$
+\end{enumerate}
+$\alpha_i > 0$ のデータを\textbf{サポートベクター}と呼ぶ。解のマージンは $\gamma = 1/\|\bm{w}\|$ である。
+
+\noindent
+\textbf{再掲2：本文のデータ}（テキスト式(10.9)。問7、問10で使う）。
+このデータに対するハードマージン SVM の解は $\bm{w} = (1, 1)^\top$、$b = -3$、乗数は $\bm{\alpha} = (1, 0, \frac{1}{2}, \frac{1}{2}, 0)^\top$ である。
+\begin{equation*}
+  \begin{array}{c|ccccc}
+    i & 1 & 2 & 3 & 4 & 5 \\
+    \hline
+    \bm{x}_i^\top & (2, 2) & (4, 2) & (0, 2) & (2, 0) & (0, 0) \\
+    y_i & +1 & +1 & -1 & -1 & -1
+  \end{array}
+\end{equation*}
+
+\noindent
+\textbf{再掲3：テキスト表10.4}（問10で使う）。
+分離できない1次元のデータ6件に対する、2つの決定関数 P、Q のスラック変数 $\xi_i = \max(0, 1 - y_i f(x_i))$ と目的関数 $J$ の値。
+\begin{center}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{l|c|cccccc|c|c|c|c}
+    \hline
+     & & \multicolumn{6}{c|}{各データの $\xi_i$（上段は $x_i$、下段は $y_i$ の符号）} & & & \multicolumn{2}{c}{$J = \frac{1}{2}w^2 + C\sum_i \xi_i$} \\
+    決定関数 & マージン & $-2$ & $-1$ & $0.5$ & $-0.5$ & $1$ & $2$ & $\sum_i \xi_i$ & $\frac{1}{2}w^2$ & $C = 10$ & $C = 0.25$ \\
+     & & $(-)$ & $(-)$ & $(-)$ & $(+)$ & $(+)$ & $(+)$ & & & & \\
+    \hline\hline
+    P：$f(x) = x$ & $1$ & $0$ & $0$ & $1.5$ & $1.5$ & $0$ & $0$ & $3$ & $0.5$ & $30.5$ & $1.25$ \\
+    Q：$f(x) = 0.5x$ & $2$ & $0$ & $0.5$ & $1.25$ & $1.25$ & $0.5$ & $0$ & $3.5$ & $0.125$ & $35.125$ & $1.0$ \\
+    \hline
+  \end{tabular}
+\end{center}
+
+\noindent
+\textbf{再掲4：テキスト表10.5}（問10で使う）。ソフトマージン SVM における乗数 $\alpha_i$ とデータの位置。
+ソフトマージンの KKT条件は、再掲1の勾配の条件に加えて、$0 \leq \alpha_i \leq C$、
+$\alpha_i\bigl[ y_i f(\bm{x}_i) - 1 + \xi_i \bigr] = 0$、$(C - \alpha_i)\,\xi_i = 0$ である。
+\begin{center}
+  \footnotesize
+  \begin{tabular}{c|c|l|l}
+    \hline
+    乗数 & $y_i f(\bm{x}_i)$ & データの位置 & 解への寄与 \\
+    \hline\hline
+    $\alpha_i = 0$ & $\geq 1$ & マージンの境界の外側（または上） & なし \\
+    $0 < \alpha_i < C$ & $= 1$ & マージンの境界の上 & サポートベクター \\
+    $\alpha_i = C$ & $\leq 1$ & 帯の内側、または誤分類 & サポートベクター（寄与は上限 $C$） \\
+    \hline
+  \end{tabular}
+\end{center}
+
+\newpage
+\section*{問題}
+
+\begin{enumerate}
+
+%=====================================================================
+  \item \textbf{超平面からの距離}\quad
+    $\bm{w} = (3, 4)^\top$、$b = -10$ とし、$f(\bm{x}) = \bm{w}^\top\bm{x} + b$ とする。
+    \begin{enumerate}
+      \item 3点 $(4, 2)^\top$、$(2, 1)^\top$、$(0, 0)^\top$ のそれぞれについて、$f(\bm{x})$ と、境界からの符号付き距離（テキスト式(10.7) $r = f(\bm{x})/\|\bm{w}\|$）を求めよ
+      \item 点 $\bm{x} = (4, 2)^\top$ から境界に下ろした垂線の足 $\bm{x}_\perp$ をテキスト式(10.5) $\bm{x} = \bm{x}_\perp + r\,\frac{\bm{w}}{\|\bm{w}\|}$ から求め、$f(\bm{x}_\perp) = 0$ となることを確かめよ
+      \item $(4, 2)^\top$ のラベルが $y = +1$、$(0, 0)^\top$ のラベルが $y = -1$ であるとする。この2件に対する $y_i f(\bm{x}_i)$ と、この境界のマージンを求めよ
+      \item $(\bm{w}, b)$ を $((6, 8)^\top, -20)$ に置き換えると、(a) と (c) の答えのうち、変わるものと変わらないものはどれか。理由とともに答えよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\|\bm{w}\| = $ \phantom{XXXXXXXXXX} $= $ \phantom{XX}
+          \begin{center}
+            \begin{tabular}{c|c|c}
+              \hline
+              点 $\bm{x}^\top$ & $f(\bm{x})$（途中の式も書く） & 符号付き距離 $r$ \\
+              \hline\hline
+              $(4, 2)$ & \phantom{XXXXXXXXXXXXXXXXXXXX} & \phantom{XXXXXX} \\
+              $(2, 1)$ & \phantom{XXXXXXXXXXXXXXXXXXXX} & \phantom{XXXXXX} \\
+              $(0, 0)$ & \phantom{XXXXXXXXXXXXXXXXXXXX} & \phantom{XXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item $\bm{x}_\perp = \bm{x} - r\,\dfrac{\bm{w}}{\|\bm{w}\|} = \begin{pmatrix} 4 \\ 2 \end{pmatrix} - \phantom{XX}\begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix} = \begin{pmatrix} \phantom{XXX} \\ \phantom{XXX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $f(\bm{x}_\perp) = $ \phantom{XXXXXXXXXXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{4mm}
+        \item $(4, 2)^\top$：$y f(\bm{x}) = $ \phantom{XXXXXX}、\quad $(0, 0)^\top$：$y f(\bm{x}) = $ \phantom{XXXXXX}
+          \vspace{2mm}
+
+          マージン $\gamma = \dfrac{\phantom{XXXXXX}}{\phantom{XX}} = $ \phantom{XX}
+          \vspace{4mm}
+        \item 変わるもの：\phantom{XXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          変わらないもの：\phantom{XXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          理由：
+          \vspace{16mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{距離の公式をラグランジュ未定乗数法で導く}\quad
+    点 $\bm{x} \in \mathbb{R}^d$ から超平面 $\bm{w}^\top\bm{z} + b = 0$ までの距離は、超平面上の点 $\bm{z}$ のうち $\bm{x}$ に最も近いものまでの距離である。
+    そこで、等式制約付きの問題
+    \begin{equation*}
+      \min_{\bm{z}}\; \frac{1}{2}\|\bm{z} - \bm{x}\|^2 \qquad \text{subject to} \qquad \bm{w}^\top\bm{z} + b = 0
+    \end{equation*}
+    を考える。
+    \begin{enumerate}
+      \item ラグランジュ関数 $\mathcal{L}(\bm{z}, \mu)$ を書き、$\bm{z}$ についての勾配を $\bm{0}$ とおいて、$\bm{z}$ を $\bm{x}$、$\bm{w}$、$\mu$ で表せ
+      \item (a) の結果を制約に代入して、$\mu = (\bm{w}^\top\bm{x} + b)/\|\bm{w}\|^2$ を導け
+      \item 最小点までの距離 $\|\bm{z} - \bm{x}\|$ が $|\bm{w}^\top\bm{x} + b|/\|\bm{w}\|$ になることを示せ
+      \item この問題の乗数 $\mu$ は負になることがある。それでも問題がない理由を、等式制約と不等式制約の違いから説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item （この問題で動かす変数は $\bm{z}$ であり、$\bm{x}$、$\bm{w}$、$b$ は定数である。ラグランジュ関数は「目的関数 $+$ $\mu \times$ 制約関数」。）
+          \vspace{2mm}
+
+          $\mathcal{L}(\bm{z}, \mu) = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          $\nabla_{\bm{z}}\mathcal{L} = $ \phantom{XXXXXXXXXXXXXXXX} $= \bm{0}$ \quad より \quad $\bm{z} = $ \phantom{XXXXXXXXXX}
+          \vspace{4mm}
+        \item
+          \begin{align*}
+            \bm{w}^\top\bigl( \phantom{XXXXXXXX} \bigr) + b &= 0 \\
+            \phantom{XXXXXXXXXXXXXXXXXXXX} &= 0 \\
+            \mu &= \phantom{XXXXXXXXXXXX}
+          \end{align*}
+        \item $\bm{z} - \bm{x} = $ \phantom{XXXXXX} なので
+          \vspace{2mm}
+
+          $\|\bm{z} - \bm{x}\| = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{4mm}
+        \item
+          \vspace{26mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{2件のデータの SVM}\quad
+    訓練データが $\bm{x}_+ = (3, 2)^\top$（$y = +1$）と $\bm{x}_- = (1, 0)^\top$（$y = -1$）の2件だけであるとする。
+    \begin{enumerate}
+      \item KKT条件の勾配の条件（テキスト式(10.34) $\bm{w} = \sum_i \alpha_i y_i\bm{x}_i$、式(10.35) $\sum_i \alpha_i y_i = 0$）から、2件の乗数は等しく、$\bm{w} = \alpha(\bm{x}_+ - \bm{x}_-)$ と書けることを示せ（$\alpha$ は共通の乗数）
+      \item 2件ともサポートベクターであること（$f(\bm{x}_+) = 1$、$f(\bm{x}_-) = -1$）を用いて、$\alpha$、$\bm{w}$、$b$ を求めよ
+      \item 決定境界が2点を結ぶ線分の垂直二等分線であること、マージンが2点間の距離の半分であることを確かめよ
+      \item 一般の2点 $\bm{x}_+$、$\bm{x}_-$ について、$\bm{w} = 2(\bm{x}_+ - \bm{x}_-)/\|\bm{x}_+ - \bm{x}_-\|^2$ となることを示せ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\bm{x}_+$ の乗数を $\alpha_+$、$\bm{x}_-$ の乗数を $\alpha_-$ とする。式(10.35)より
+          \vspace{8mm}
+
+          共通の値を $\alpha$ とおくと、式(10.34)より $\bm{w} = $
+          \vspace{8mm}
+        \item $\bm{x}_+ - \bm{x}_- = (\phantom{XX},\ \phantom{XX})^\top$ なので $\bm{w} = (\phantom{XXX},\ \phantom{XXX})^\top$（$\alpha$ を含む式）
+          \begin{align*}
+            f(\bm{x}_+) &= \phantom{XXXXXXXXXXXXXXXX} = 1 \\
+            f(\bm{x}_-) &= \phantom{XXXXXXXXXXXXXXXX} = -1
+          \end{align*}
+          これを解いて \quad $\alpha = $ \phantom{XXXX}、\quad $\bm{w} = (\phantom{XXX},\ \phantom{XXX})^\top$、\quad $b = $ \phantom{XXXX}
+          \vspace{4mm}
+        \item 決定境界の式：\phantom{XXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          中点 $(\phantom{XX},\ \phantom{XX})^\top$ を通ること：
+          \vspace{6mm}
+
+          線分に垂直であること：
+          \vspace{8mm}
+
+          マージン $= $ \phantom{XXXXXXXX}、\quad 2点間の距離 $= $ \phantom{XXXXXXXX}
+          \vspace{4mm}
+        \item $\bm{d} = \bm{x}_+ - \bm{x}_-$ とおく。
+          \vspace{26mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{1次元の SVM}\quad
+    入力が1次元で、$y = -1$ のデータが $x = 0, 1$、$y = +1$ のデータが $x = 3, 5$ の4件であるとする。決定関数を $f(x) = wx + b$ とする。
+    \begin{enumerate}
+      \item 4本の制約 $y_i(w x_i + b) \geq 1$ を $w$ と $b$ の不等式として書き、実行可能領域を $(w, b)$ 平面に図示せよ
+      \item 本文の1次元の例にならって、2本の制約を辺々足すことで $w$ の下限を求め、主問題の解 $(w, b)$、決定境界、マージンを求めよ
+      \item サポートベクターはどのデータか。その乗数を求め、KKT条件の4つがすべて成り立つことを確かめよ
+      \item 1次元のハードマージン SVM では、決定境界はつねに「異なるクラスで最も近い2件のデータの中点」になる。その理由を説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item
+          \begin{equation*}
+            \begin{array}{llll}
+              x = 0\ (y = -1): & -(0 \cdot w + b) \geq 1 & \Longleftrightarrow & \phantom{XXXXXXXXXX} \\
+              x = 1\ (y = -1): & \phantom{XXXXXXXXXXXX} & \Longleftrightarrow & \phantom{XXXXXXXXXX} \\
+              x = 3\ (y = +1): & \phantom{XXXXXXXXXXXX} & & \\
+              x = 5\ (y = +1): & \phantom{XXXXXXXXXXXX} & &
+            \end{array}
+          \end{equation*}
+          実行可能領域の図（横軸 $w$、縦軸 $b$。手描きの図を貼る。貼り方は末尾を参照。
+          4本の境界の直線、領域がどちら側か、領域の頂点の座標を書き入れること）：
+          \vspace{60mm}
+      \end{enumerate}
+    \end{answer}
+    \begin{answer}
+      \begin{enumerate}
+        \setcounter{enumii}{1}
+        \item 足す2本の制約：$x = $ \phantom{XX} と $x = $ \phantom{XX}
+          \vspace{2mm}
+
+          辺々足すと \phantom{XXXXXXXXXXXXXXXXXXXXXXXX} より $w \geq$ \phantom{XX}
+          \vspace{2mm}
+
+          等号が成り立つとき：\phantom{XXXXXXXXXXXXXXXXXXXXXXXX} より $(w, b) = (\phantom{XX},\ \phantom{XX})$
+          \vspace{2mm}
+
+          残りの2本の制約の確認：
+          \vspace{6mm}
+
+          決定境界：$x = $ \phantom{XX}、\quad マージン：\phantom{XXXX}
+          \vspace{4mm}
+        \item サポートベクター：$x = $ \phantom{XX} と $x = $ \phantom{XX}
+          \vspace{2mm}
+
+          乗数（データを $x = 0, 1, 3, 5$ の順に並べる）：$\bm{\alpha} = (\phantom{XX},\ \phantom{XX},\ \phantom{XX},\ \phantom{XX})^\top$
+          \vspace{2mm}
+
+          求め方：
+          \vspace{12mm}
+
+          条件1（勾配の条件）：
+          \vspace{6mm}
+
+          条件2（制約）：
+          \vspace{6mm}
+
+          条件3（乗数の符号）：
+          \vspace{6mm}
+
+          条件4（相補性条件）：
+          \vspace{6mm}
+        \item
+          \vspace{30mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{等式制約と不等式制約}\quad
+    $f(\bm{u}) = u_1^2 + u_2^2$ を、次の3通りの制約のもとで最小化する。それぞれについて、最小点、最小値、乗数 $\mu$ を求めよ。
+    \begin{enumerate}
+      \item 等式制約 $u_1 + 2u_2 = 5$（$g(\bm{u}) = u_1 + 2u_2 - 5$ とせよ）
+      \item 不等式制約 $u_1 + 2u_2 \geq 5$（$g(\bm{u}) = 5 - u_1 - 2u_2 \leq 0$ の形に直すこと）
+      \item 不等式制約 $u_1 + 2u_2 \leq 5$
+      \item (b) の制約を $u_1 + 2u_2 \geq 5 + \delta$ に変えたときの最小値を $\delta$ の式で表せ。
+        $\delta$ が小さいとき、最小値の増加量がおよそ $\mu\delta$（$\mu$ は (b) で求めた乗数）であることを確かめよ
+    \end{enumerate}
+    \begin{answer}
+      （条件はテキスト式(10.21)、(10.24)の $\nabla f(\bm{u}) + \mu\nabla g(\bm{u}) = \bm{0}$ を使う。$\nabla f = (2u_1, 2u_2)^\top$ である。）
+      \begin{enumerate}
+        \item $\nabla g = (\phantom{XX},\ \phantom{XX})^\top$。$\nabla f + \mu\nabla g = \bm{0}$ より $u_1 = $ \phantom{XXXX}、$u_2 = $ \phantom{XXXX}
+          \vspace{2mm}
+
+          制約に代入して $\mu = $ \phantom{XX}
+          \vspace{2mm}
+
+          最小点 $\bm{u} = (\phantom{XX},\ \phantom{XX})^\top$、\quad 最小値 $= $ \phantom{XX}、\quad $\mu = $ \phantom{XX}
+          \vspace{4mm}
+        \item 制約なしの最小点 $(0, 0)^\top$ は制約を 満たす／満たさない（　　　　）ので、制約は 効いている／効いていない（　　　　）。
+          \vspace{12mm}
+
+          最小点 $\bm{u} = (\phantom{XX},\ \phantom{XX})^\top$、\quad 最小値 $= $ \phantom{XX}、\quad $\mu = $ \phantom{XX}
+          \vspace{4mm}
+        \item 制約なしの最小点 $(0, 0)^\top$ は制約を 満たす／満たさない（　　　　）ので、制約は 効いている／効いていない（　　　　）。
+          \vspace{12mm}
+
+          最小点 $\bm{u} = (\phantom{XX},\ \phantom{XX})^\top$、\quad 最小値 $= $ \phantom{XX}、\quad $\mu = $ \phantom{XX}
+          \vspace{4mm}
+        \item 最小値 $= $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX}（途中の式も書くこと）
+          \vspace{12mm}
+
+          増加量 $= $ \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXX}、\quad $\mu\delta = $ \phantom{XXXX}
+          \vspace{4mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{KKT条件で SVM を解く}\quad
+    訓練データを $\bm{x}_1 = (1, 2)^\top$（$y_1 = +1$）、$\bm{x}_2 = (1, 0)^\top$（$y_2 = -1$）、$\bm{x}_3 = (0, 2)^\top$（$y_3 = -1$）の3件とする。
+    \begin{enumerate}
+      \item 3件ともサポートベクターであると仮定して、$f(\bm{x}_1) = 1$、$f(\bm{x}_2) = -1$、$f(\bm{x}_3) = -1$ から $\bm{w}$ と $b$ を求めよ
+      \item 勾配の条件（テキスト式(10.34)、式(10.35)）から $\alpha_1, \alpha_2, \alpha_3$ を求め、KKT条件がすべて成り立つことを確かめよ
+      \item マージンを求めよ。また、テキスト式(10.39) $\sum_i \alpha_i = \|\bm{w}\|^2$ が成り立つことを確かめよ
+      \item このデータに $\bm{x}_4 = (3, 3)^\top$（$y_4 = +1$）を加えると、解は変わるか。$\bm{x}_4 = (1, 1)^\top$（$y_4 = +1$）を加えた場合はどうか。理由とともに答えよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\bm{w} = (w_1, w_2)^\top$ とする。
+          \begin{equation*}
+            \begin{cases}
+              \phantom{XXXXXXXXXXXX} = 1 & (\bm{x}_1) \\
+              \phantom{XXXXXXXXXXXX} = -1 & (\bm{x}_2) \\
+              \phantom{XXXXXXXXXXXX} = -1 & (\bm{x}_3)
+            \end{cases}
+          \end{equation*}
+          これを解いて \quad $\bm{w} = (\phantom{XX},\ \phantom{XX})^\top$、\quad $b = $ \phantom{XX}
+          \vspace{4mm}
+        \item
+          \begin{equation*}
+            \begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix}
+            = \alpha_1\begin{pmatrix} 1 \\ 2 \end{pmatrix} - \alpha_2\begin{pmatrix} 1 \\ 0 \end{pmatrix} - \alpha_3\begin{pmatrix} 0 \\ 2 \end{pmatrix},
+            \qquad \phantom{XXXXXXXXXXXX} = 0
+          \end{equation*}
+          これを解いて \quad $\alpha_1 = $ \phantom{XX}、$\alpha_2 = $ \phantom{XX}、$\alpha_3 = $ \phantom{XX}
+          \vspace{2mm}
+
+          条件1（勾配の条件）：
+          \vspace{4mm}
+
+          条件2（制約）：
+          \vspace{4mm}
+
+          条件3（乗数の符号）：
+          \vspace{4mm}
+
+          条件4（相補性条件）：
+          \vspace{4mm}
+        \item マージン $\gamma = $ \phantom{XXXXXXXX}
+          \vspace{2mm}
+
+          $\sum_i \alpha_i = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}、\quad $\|\bm{w}\|^2 = $ \phantom{XXXXXXXX} $= $ \phantom{XX}
+          \vspace{4mm}
+        \item $(3, 3)^\top$ を加えた場合：解は 変わる／変わらない（　　　　）。理由：
+          \vspace{14mm}
+
+          $(1, 1)^\top$ を加えた場合：解は 変わる／変わらない（　　　　）。理由：
+          \vspace{14mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{サポートベクターの性質}\quad
+    \begin{enumerate}
+      \item 相補性条件を $i$ について足し合わせることで、$\sum_i \alpha_i = \|\bm{w}\|^2$（テキスト式(10.39)）を自分の手で導け
+      \item 両方のクラスに少なくとも1つずつサポートベクターがあることを、テキスト式(10.35) $\sum_i \alpha_i y_i = 0$ から説明せよ
+      \item 本文のデータ（テキスト式(10.9)、再掲2）から $\bm{x}_2$ と $\bm{x}_5$ を取り除いた3件のデータに対する解が、5件のときと同じであることを、KKT条件を用いて説明せよ
+      \item データ（テキスト式(10.9)）の $\bm{x}_2$ を $(2.5, 1.5)^\top$ に動かした場合と、$(2, 1.5)^\top$ に動かした場合のそれぞれについて、解 $\bm{w} = (1, 1)^\top$、$b = -3$ が変わるかどうかを判定せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item 相補性条件の括弧を展開すると \phantom{XXXXXXXXXXXXXXXXXX} $= 0$。
+
+          $i$ について足すと
+          \begin{align*}
+            \phantom{XXXXXXXXXXXXXXXXXXXXXXXX} &= 0 \\
+            \phantom{XXXXXXXXXXXXXXXXXXXXXXXX} &= 0 && \text{（使った式：\phantom{XXXXXX}）} \\
+            \sum_{i=1}^N \alpha_i &= \|\bm{w}\|^2
+          \end{align*}
+        \item
+          \vspace{30mm}
+        \item
+          \vspace{34mm}
+        \item $(2.5, 1.5)^\top$：$y_2 f(\bm{x}_2) = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}。解は 変わる／変わらない（　　　　）。理由：
+          \vspace{12mm}
+
+          $(2, 1.5)^\top$：$y_2 f(\bm{x}_2) = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}。解は 変わる／変わらない（　　　　）。理由：
+          \vspace{12mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{スラック変数}\quad
+    決定関数 $f(\bm{x}) = x_1 + x_2 - 3$（$\bm{w} = (1, 1)^\top$、$b = -3$）と、次の5件のデータを考える。
+    \begin{equation*}
+      \begin{array}{c|ccccc}
+        \bm{x}_i^\top & (3, 2) & (2, 1.5) & (1, 1) & (1, 1.5) & (2, 2) \\
+        \hline
+        y_i & +1 & +1 & +1 & -1 & -1
+      \end{array}
+    \end{equation*}
+    \begin{enumerate}
+      \item 各データの $y_i f(\bm{x}_i)$ と $\xi_i = \max(0, 1 - y_i f(\bm{x}_i))$ を求めよ
+      \item 各データを「違反なし」「帯の内側だが正しく分類」「誤分類」の3種類に分けよ
+      \item $C = 1$ のときの目的関数 $\frac{1}{2}\|\bm{w}\|^2 + C\sum_i \xi_i$ の値を求めよ
+      \item $\xi_i/\|\bm{w}\|$ は図形的に何を表すか。2番目のデータ $(2, 1.5)^\top$ について値を求めて説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item (a) と (b) を1つの表に書く。
+          \begin{center}
+            \begin{tabular}{c|c|c|c|c|c|c}
+              \hline
+              $i$ & $\bm{x}_i^\top$ & $y_i$ & $f(\bm{x}_i)$ & $y_i f(\bm{x}_i)$ & $\xi_i$ & (b) の分類 \\
+              \hline\hline
+              1 & $(3, 2)$ & $+1$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              2 & $(2, 1.5)$ & $+1$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              3 & $(1, 1)$ & $+1$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              4 & $(1, 1.5)$ & $-1$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              5 & $(2, 2)$ & $-1$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item 分類の基準（$\xi_i$ または $y_i f(\bm{x}_i)$ の値の範囲で書く）：
+          \vspace{14mm}
+        \item $\|\bm{w}\|^2 = $ \phantom{XX}、\quad $\sum_i \xi_i = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          目的関数 $= $ \phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{4mm}
+        \item $\xi_2/\|\bm{w}\| = $ \phantom{XXXXXXXX} $\approx$ \phantom{XXXX}
+          \vspace{2mm}
+
+          図形的な意味：
+          \vspace{20mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{損失関数の比較}\quad
+    \begin{enumerate}
+      \item $(\bm{w}, b)$ を固定したとき、ソフトマージンの主問題（テキスト式(10.43)）
+        $\min_{\bm{w}, b, \bm{\xi}} \frac{1}{2}\|\bm{w}\|^2 + C\sum_i \xi_i$ subject to $y_i(\bm{w}^\top\bm{x}_i + b) \geq 1 - \xi_i$、$\xi_i \geq 0$
+        で最適なスラック変数が $\xi_i = \max(0, 1 - y_i f(\bm{x}_i))$ になる理由を説明せよ
+      \item すべての実数 $m$ について、ヒンジ損失 $\max(0, 1 - m)$ が0-1損失（$m \leq 0$ で $1$、$m > 0$ で $0$）以上であることを示せ。
+        このことから、ヒンジ損失の合計と訓練データの誤分類の数の間にどのような関係があるか
+      \item ラベルが $\{0, 1\}$ のときの交差エントロピー損失が、ラベルを $\pm 1$ に読み替えると $\log(1 + e^{-y f(\bm{x})})$ と書けることを、$y = +1$ と $y = -1$ の場合に分けて示せ
+      \item $m = 3$ のデータについて、ヒンジ損失とロジスティック損失の値を求めよ。
+        このデータを境界からさらに遠ざけたとき、それぞれの損失はどう変化するか。この違いは「解を決めるデータ」の違いとどう関係するか
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item （$\xi_i$ にかかる2本の制約がそれぞれ $\xi_i$ の何を決めるか、目的関数は $\xi_i$ が大きい方がよいか小さい方がよいか、の2点から説明する。）
+          \vspace{28mm}
+        \item $m \leq 0$ のとき：0-1損失 $= $ \phantom{XX}、ヒンジ損失 $= $ \phantom{XXXXXX} $\geq$ \phantom{XX}
+          \vspace{2mm}
+
+          $m > 0$ のとき：0-1損失 $= $ \phantom{XX}、ヒンジ損失 $\geq$ \phantom{XX}
+          \vspace{2mm}
+
+          ヒンジ損失の合計と誤分類の数の関係：
+          \vspace{14mm}
+        \item $a = f(\bm{x})$、$\sigma(a) = 1/(1 + e^{-a})$ とする。ラベル $\{0, 1\}$ の交差エントロピー損失は、
+          $y = 1$ で $-\log\sigma(a)$、$y = 0$ で $-\log(1 - \sigma(a))$ である。$1 \to +1$、$0 \to -1$ と読み替える。
+          \vspace{2mm}
+
+          $y = +1$ の場合：$-\log\sigma(a) = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{6mm}
+
+          $y = -1$ の場合：$1 - \sigma(a) = $ \phantom{XXXXXXXXXXXXXXXX} なので
+          \vspace{2mm}
+
+          \qquad $-\log(1 - \sigma(a)) = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{6mm}
+        \item ヒンジ損失 $= $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          ロジスティック損失 $= $ \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXXXX}
+          \vspace{2mm}
+
+          さらに遠ざけたときの変化：
+          \vspace{12mm}
+
+          「解を決めるデータ」との関係：
+          \vspace{18mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{$C$ の役割と劣勾配降下法}\quad
+    \begin{enumerate}
+      \item テキスト表10.4（再掲3）の2つの決定関数 P、Q について、$C = 1$ のときの目的関数 $J$ の値を求め、どちらが小さいかを答えよ。
+        また、P と Q の $J$ の値が等しくなる $C$ を求めよ
+      \item $C = 0.25$ のとき、Q（$w = 0.5$、$b = 0$）が解であることを KKT条件で確かめよ。
+        テキスト表10.5（再掲4）を用いて、6件のデータの乗数を $\bm{\alpha} = (p, 0.25, 0.25, 0.25, 0.25, q)^\top$ とおき、勾配の条件から $p$、$q$ を求めて $0 < p, q < C$ となることを確かめること
+      \item データ（テキスト式(10.9)、再掲2）に対して、$\bm{w} = \bm{0}$、$b = 0$ から出発し、$C = 1$、$\eta = 0.1$ で更新式（テキスト式(10.54)）
+        $\bm{w} \leftarrow (1 - \eta)\bm{w} + \eta C\sum_{i:\ y_i f(\bm{x}_i) < 1} y_i\bm{x}_i$、$b \leftarrow b + \eta C\sum_{i:\ y_i f(\bm{x}_i) < 1} y_i$ を1回適用した結果を求めよ
+        （和は、現在の $(\bm{w}, b)$ のもとで $y_i f(\bm{x}_i) < 1$ であるデータについてとる）
+      \item 第9.3.3項の1次元のデータ（本章の第10.2.5項の例と同じ。$y = -1$ のデータが $x = -2, -1$、$y = +1$ のデータが $x = 1, 2$）に対して、罰則のないロジスティック回帰は重みが発散したが、ハードマージン SVM は $w = 1$ という有限の解を返した。
+        この違いが生じる理由を、$(\bm{w}, b)$ の定数倍に対する損失と制約の振る舞いから説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $C = 1$：$J_{\mathrm{P}} = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}、\quad $J_{\mathrm{Q}} = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          小さいのは P／Q（　　　　）
+          \vspace{2mm}
+
+          等しくなる $C$：\phantom{XXXXXXXXXXXXXXXXXXXXXXXX} より $C = $ \phantom{XXXX}
+          \vspace{4mm}
+        \item データを $x = -2, -1, 0.5, -0.5, 1, 2$（$y = -1, -1, -1, +1, +1, +1$）の順に並べる。
+          \vspace{2mm}
+
+          $\sum_i \alpha_i y_i = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXXXXXX} $= 0$ \quad より \phantom{XXXXXX}
+          \vspace{2mm}
+
+          $\sum_i \alpha_i y_i x_i = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          \qquad\qquad $= $ \phantom{XXXXXXXXXXXXXXXX} $= w = 0.5$ \quad より \phantom{XXXXXXXXXX}
+          \vspace{2mm}
+
+          $p = $ \phantom{XXXXXX}、\quad $q = $ \phantom{XXXXXX}、\quad $0 < p, q < C$ の確認：\phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          残りの条件（制約、乗数の範囲 $0 \leq \alpha_i \leq C$、相補性条件）の確認：
+          \vspace{18mm}
+        \item 出発点で $y_i f(\bm{x}_i) < 1$ であるデータ：\phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          $\sum y_i\bm{x}_i = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX} $= \begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $\sum y_i = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          $\bm{w} \leftarrow$ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX} $= \begin{pmatrix} \phantom{XXX} \\ \phantom{XXX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $b \leftarrow$ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{4mm}
+        \item ロジスティック回帰：$(\bm{w}, b)$ を $k$ 倍（$k > 1$）すると、損失は
+          \vspace{14mm}
+
+          ハードマージン SVM：$(\bm{w}, b)$ を $k$ 倍すると、目的関数と制約は
+          \vspace{14mm}
+
+          したがって、
+          \vspace{12mm}
+      \end{enumerate}
+    \end{answer}
+
+\end{enumerate}
+
+\newpage
+\section*{LaTeX の書き方（参考）}
+
+第10回の課題で使う数式の書き方をまとめる。
+数式は \verb|$ ... $| で囲む（行の中に書く場合）か、
+\verb|\begin{equation*} ... \end{equation*}| で囲む（1行独立させる場合）。
+
+\begin{center}
+\scriptsize
+\begin{tabular}{l|l}
+\hline
+表示 & 書き方 \\
+\hline\hline
+$\bm{w}$, $\bm{x}_i$, $\bm{x}_+$, $\bm{x}_\perp$, $\bm{\alpha}$ & \verb|\bm{w}|, \verb|\bm{x}_i|, \verb|\bm{x}_+|, \verb|\bm{x}_\perp|, \verb|\bm{\alpha}| \\
+$\bm{w}^\top\bm{x} + b$, $(3, 4)^\top$ & \verb|\bm{w}^\top\bm{x} + b|, \verb|(3, 4)^\top| \\
+$\|\bm{w}\|$, $\|\bm{w}\|^2$, $\|\bm{z} - \bm{x}\|$ & \verb+\|\bm{w}\|+, \verb+\|\bm{w}\|^2+, \verb+\|\bm{z} - \bm{x}\|+ \\
+$\dfrac{f(\bm{x})}{\|\bm{w}\|}$, $\dfrac{1}{\sqrt{5}}$ & \verb+\frac{f(\bm{x})}{\|\bm{w}\|}+, \verb|\frac{1}{\sqrt{5}}| \\
+$y_i f(\bm{x}_i) \geq 1$, $g(\bm{u}) \leq 0$ & \verb|y_i f(\bm{x}_i) \geq 1|, \verb|g(\bm{u}) \leq 0| \\
+$\alpha_i$, $\mu$, $\xi_i$, $\gamma$, $\eta$, $\delta$ & \verb|\alpha_i|, \verb|\mu|, \verb|\xi_i|, \verb|\gamma|, \verb|\eta|, \verb|\delta| \\
+$\mathcal{L}(\bm{z}, \mu)$, $\nabla_{\bm{z}}\mathcal{L}$ & \verb|\mathcal{L}(\bm{z}, \mu)|, \verb|\nabla_{\bm{z}}\mathcal{L}| \\
+$\nabla f + \mu\nabla g = \bm{0}$ & \verb|\nabla f + \mu\nabla g = \bm{0}| \\
+$\sum_{i=1}^N \alpha_i y_i\,\bm{x}_i$, $\sum_i \alpha_i y_i = 0$ & \verb|\sum_{i=1}^N \alpha_i y_i\,\bm{x}_i|, \verb|\sum_i \alpha_i y_i = 0| \\
+$\max(0,\ 1 - m)$, $\min_{\bm{w}, b}$ & \verb|\max(0,\ 1 - m)|, \verb|\min_{\bm{w}, b}| \\
+$\log(1 + e^{-m})$, $\sigma(a)$ & \verb|\log(1 + e^{-m})|, \verb|\sigma(a)| \\
+$\begin{pmatrix} 4 \\ 2 \end{pmatrix}$, $\alpha_1\begin{pmatrix} 1 \\ 2 \end{pmatrix}$ & \verb|\begin{pmatrix} 4 \\ 2 \end{pmatrix}|, \verb|\alpha_1\begin{pmatrix} 1 \\ 2 \end{pmatrix}| \\
+$\bm{w} \leftarrow (1 - \eta)\bm{w}$ & \verb|\bm{w} \leftarrow (1 - \eta)\bm{w}| \\
+$\iff$, $\Longrightarrow$, $\approx$, $\neq$ & \verb|\iff|, \verb|\Longrightarrow|, \verb|\approx|, \verb|\neq| \\
+$\geq$, $\leq$, $\pm$, $\times$, $\cdot$ & \verb|\geq|, \verb|\leq|, \verb|\pm|, \verb|\times|, \verb|\cdot| \\
+\hline
+\end{tabular}
+\end{center}
+
+\noindent
+\textbf{連立方程式を書く例}（\verb|cases| を使う）：
+\begin{verbatim}
+\begin{equation*}
+  \begin{cases}
+    w + b = -1 \\
+    3w + b = 1
+  \end{cases}
+  \quad\Longrightarrow\quad w = 1, \quad b = -2
+\end{equation*}
+\end{verbatim}
+表示結果：
+\begin{equation*}
+  \begin{cases}
+    w + b = -1 \\
+    3w + b = 1
+  \end{cases}
+  \quad\Longrightarrow\quad w = 1, \quad b = -2
+\end{equation*}
+
+\noindent
+\textbf{導出で「何をしたか」を右側に書く例}（\verb|&&\text{...}| を使う）：
+\begin{verbatim}
+\begin{align*}
+  \bm{w}^\top(\bm{x} - \mu\,\bm{w}) + b &= 0
+    && \text{（制約に代入）} \\
+  \bm{w}^\top\bm{x} - \mu\,\|\bm{w}\|^2 + b &= 0
+    && \text{（$\bm{w}^\top\bm{w} = \|\bm{w}\|^2$）}
+\end{align*}
+\end{verbatim}
+表示結果：
+\begin{align*}
+  \bm{w}^\top(\bm{x} - \mu\,\bm{w}) + b &= 0
+    && \text{（制約に代入）} \\
+  \bm{w}^\top\bm{x} - \mu\,\|\bm{w}\|^2 + b &= 0
+    && \text{（$\bm{w}^\top\bm{w} = \|\bm{w}\|^2$）}
+\end{align*}
+
+\noindent
+\textbf{手描きの図を貼る場合}（問4(a)）：次の3つを行う。
+\begin{enumerate}
+  \item プリアンブル（\verb|\begin{document}| より前）に次の1行を加える：\\
+    \verb|\usepackage[dvipdfmx]{graphicx}|
+  \item 画像ファイル（写真やスキャン。\verb|.png|、\verb|.jpg|、\verb|.pdf|）をこのファイルと同じ場所に置く
+  \item 解答枠の中に次のように書く：\\
+    \verb|\includegraphics[width=0.6\linewidth]{ファイル名}|
+\end{enumerate}
+図を貼ったら、枠の中の \verb|\vspace{60mm}| は消してよい。
+
+\noindent
+\textbf{注意}：テンプレート中の \verb|\phantom{XXXX}| は答えを書く空白、\verb|\vspace{...}| は説明を書くための余白である。
+解答を書くときは、これらを自分の答えで置き換えること。
+「満たす／満たさない（　　　　）」のような箇所は、括弧の中に選んだ方を書く。
+
+\end{document}
