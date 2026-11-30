@@ -41,7 +41,7 @@
 | `preamble.tex` | 共通プリアンブル |
 | `report_template_0N.tex` / `.pdf` | 学生の提出用 LaTeX テンプレート（解答欄つき） |
 | `figures/` | 本文の図（`.pdf` は LaTeX 用、`.png` は資料用） |
-| `slides/slides_0N.pptx` | 講義スライド（第1回〜第9回。発表者ノートに台本つき） |
+| `slides/slides_NN.pptx` | 講義スライド（第1回〜第10回。発表者ノートに台本つき） |
 | `make_figures.py` | 図をすべて生成するスクリプト |
 
 ### まだ公開していないもの

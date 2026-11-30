@@ -8,6 +8,7 @@ solutions_*
 # 生成元スクリプト、台本、解答スライド（solutions_*）、動画は公開しない。
 slides/*
 !slides/slides_0[1-9]*.pptx
+!slides/slides_10*.pptx
 
 # 解説記事（note 向け）。動画の補足という体裁のため、動画とあわせて非公開。
 note/
