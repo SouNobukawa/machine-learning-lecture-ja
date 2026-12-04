@@ -11,6 +11,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
 import numpy as np
 
 OUT = Path(__file__).resolve().parent / "figures"
@@ -3739,6 +3740,870 @@ def fig_subgrad():
     save(fig, "ch10_subgrad")
 
 
+# ---------------------------------------------------------------- appendix B (kernels)
+def _ksvm(K, y, C=None):
+    """Solve the kernel SVM dual with SLSQP (small N only). K is the Gram matrix. Returns alpha, b."""
+    from scipy.optimize import minimize
+    N = len(y); Q = K * np.outer(y, y)
+    res = minimize(lambda a: 0.5 * a @ Q @ a - a.sum(), np.full(N, 0.01), jac=lambda a: Q @ a - 1,
+                   bounds=[(0, C)] * N, constraints=[{"type": "eq", "fun": lambda a: a @ y, "jac": lambda a: y}],
+                   method="SLSQP", options={"ftol": 1e-12, "maxiter": 3000})
+    a = np.clip(res.x, 0, None); a[a < 1e-5 * max(a.max(), 1e-12)] = 0
+    g = (a * y) @ K
+    free = (a > 0) if C is None else (a > 0) & (a < C * (1 - 1e-3))
+    if free.any():
+        b = float(np.mean(y[free] - g[free]))
+    else:
+        cand = y - g
+        b = float(min(cand, key=lambda t: np.maximum(0, 1 - y * (g + t)).sum()))
+    return a, b
+
+
+def _k_gauss(A, B, ell):
+    """Gaussian kernel matrix exp(-|a - b|^2 / (2 ell^2))."""
+    A = np.atleast_2d(A); B = np.atleast_2d(B)
+    d2 = (A ** 2).sum(1)[:, None] + (B ** 2).sum(1)[None, :] - 2 * A @ B.T
+    return np.exp(-np.maximum(d2, 0) / (2 * ell ** 2))
+
+
+def _moons(n, noise, seed):
+    """Two interleaved half circles. y = -1 for the upper arc, +1 for the lower arc."""
+    rng = np.random.default_rng(seed)
+    t = rng.uniform(0, np.pi, n)
+    up = np.c_[np.cos(t), np.sin(t)]
+    t = rng.uniform(0, np.pi, n)
+    lo = np.c_[1 - np.cos(t), 0.5 - np.sin(t)]
+    X = np.vstack([up, lo]) + rng.normal(0, noise, (2 * n, 2))
+    return X, np.r_[-np.ones(n), np.ones(n)]
+
+
+def fig_dual_1d():
+    """Lagrangian as a lower bound: min u^2 s.t. u >= 1."""
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.7))
+    ax = axes[0]
+    u = np.linspace(-0.6, 2.6, 400)
+    ax.axvspan(1, 2.6, color=GREEN, alpha=0.10, lw=0)
+    ax.plot(u, u ** 2, color=NAVY, lw=2.2, label="目的関数 $f(u) = u^2$")
+    for mu, col, ls in [(1, BLUE, "--"), (2, RED, "-"), (3, ORANGE, "-.")]:
+        ax.plot(u, u ** 2 + mu * (1 - u), color=col, lw=1.4, ls=ls, label=f"$\\mathcal{{L}}(u, {mu})$")
+        ax.plot([mu / 2], [mu - mu ** 2 / 4], "o", color=col, ms=5, zorder=6)
+    ax.plot([1], [1], "*", color="k", ms=11, zorder=7)
+    ax.annotate("主問題の解 $u^* = 1$、$f^* = 1$", (1, 1), xytext=(1.25, 0.25), fontsize=8.5,
+                arrowprops=dict(arrowstyle="-", color="k", lw=0.7))
+    ax.axvline(1, color=GREEN, lw=1.0, ls=":")
+    ax.text(1.75, 5.3, "実行可能領域\n$u \\geq 1$", color=GREEN, fontsize=8.5, ha="center")
+    ax.set_xlim(-0.6, 2.6); ax.set_ylim(-0.4, 6.2); ax.set_xlabel("$u$"); ax.set_ylabel("値")
+    ax.set_title("ラグランジュ関数は実行可能領域で $f$ 以下", fontsize=9.5); ax.legend(fontsize=7.6, loc="upper left")
+    ax = axes[1]
+    m = np.linspace(0, 4.4, 300)
+    ax.plot(m, m - m ** 2 / 4, color=NAVY, lw=2.2, label="双対関数 $q(\\mu) = \\mu - \\mu^2/4$")
+    ax.axhline(1, color=GRAY, lw=1.0, ls="--", label="主問題の最小値 $f^* = 1$")
+    for mu, col in [(1, BLUE), (2, RED), (3, ORANGE)]:
+        ax.plot([mu], [mu - mu ** 2 / 4], "o", color=col, ms=6, zorder=6)
+    ax.plot([2], [1], "*", color="k", ms=11, zorder=7)
+    ax.annotate("双対問題の解 $\\mu^* = 2$、$q(\\mu^*) = 1$", (2, 1), xytext=(1.2, 0.3), fontsize=8.5,
+                arrowprops=dict(arrowstyle="-", color="k", lw=0.7))
+    ax.set_xlim(0, 4.4); ax.set_ylim(-0.5, 1.5); ax.set_xlabel("乗数 $\\mu$"); ax.set_ylabel("値")
+    ax.set_title("下界 $q(\\mu)$ を最大にする", fontsize=9.5); ax.legend(fontsize=7.6, loc="lower left")
+    save(fig, "appk_dual_1d")
+
+
+def fig_dual_gap():
+    """1-D SVM (x = -2, -1 | 1, 2): the primal comes down to 1/2, the dual comes up to 1/2."""
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.5), sharey=True)
+    ax = axes[0]
+    w = np.linspace(0, 2.2, 300)
+    ax.axvspan(1, 2.2, color=GREEN, alpha=0.10, lw=0)
+    ax.plot(w[w < 1], 0.5 * w[w < 1] ** 2, color=GRAY, lw=1.6, ls=":", label="制約を破る（$w < 1$）")
+    ax.plot(w[w >= 1], 0.5 * w[w >= 1] ** 2, color=NAVY, lw=2.2, label="主問題の目的関数 $\\frac{1}{2}w^2$（$b = 0$）")
+    ax.plot([1], [0.5], "*", color="k", ms=11, zorder=7)
+    ax.axhline(0.5, color=RED, lw=1.0, ls="--")
+    ax.annotate("", xy=(1.02, 0.56), xytext=(1.9, 1.9), arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.1, alpha=0.6))
+    ax.text(1.72, 1.25, "最小化", color=NAVY, fontsize=8.5)
+    ax.set_xlabel("重み $w$"); ax.set_ylabel("目的関数の値"); ax.set_xlim(0, 2.2); ax.set_ylim(-0.25, 2.3)
+    ax.set_title("主問題：上から $\\frac{1}{2}$ に下がる", fontsize=9.5); ax.legend(fontsize=7.6, loc="upper left")
+    ax = axes[1]
+    a = np.linspace(0, 1.1, 300)
+    ax.plot(a, 2 * a - 2 * a ** 2, color=NAVY, lw=2.2, label="双対問題の目的関数 $2a - 2a^2$")
+    ax.plot([0.5], [0.5], "*", color="k", ms=11, zorder=7)
+    ax.axhline(0.5, color=RED, lw=1.0, ls="--", label="共通の最適値 $\\frac{1}{2}$")
+    ax.annotate("", xy=(0.46, 0.47), xytext=(0.08, 0.02), arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.1, alpha=0.6))
+    ax.text(0.03, 0.3, "最大化", color=NAVY, fontsize=8.5)
+    ax.set_xlabel("乗数 $a$（$x = \\pm 1$ の2件に共通）"); ax.set_xlim(0, 1.1)
+    ax.set_title("双対問題：下から $\\frac{1}{2}$ に上がる", fontsize=9.5); ax.legend(fontsize=7.6, loc="upper right")
+    save(fig, "appk_dual_gap")
+
+
+def fig_dual_toy():
+    """Dual objective of the 5-point toy data restricted to alpha_2 = alpha_5 = 0, alpha_1 = alpha_3 + alpha_4."""
+    X, y = _TOY_X, _TOY_Y
+    def q(a):
+        v = (a * y) @ X
+        return a.sum() - 0.5 * v @ v
+    g = np.linspace(0, 1.25, 241)
+    A3, A4 = np.meshgrid(g, g)
+    Q = 2 * (A3 + A4) - 2 * A3 ** 2 - 2 * A4 ** 2
+    chk = q(np.array([0.7 + 0.2, 0, 0.7, 0.2, 0])); assert abs(chk - (2 * 0.9 - 2 * 0.49 - 2 * 0.04)) < 1e-12
+    assert abs(q(np.array([1, 0, .5, .5, 0])) - 1) < 1e-12
+    fig, ax = plt.subplots(figsize=(5.2, 4.3))
+    cs = ax.contour(A3, A4, Q, levels=[-1, -0.5, 0, 0.25, 0.5, 0.75, 0.9, 0.98], colors=NAVY, linewidths=0.9)
+    ax.clabel(cs, fmt="%g", fontsize=7.5)
+    ax.contourf(A3, A4, Q, levels=[0.9, 1.01], colors=[NAVY], alpha=0.10)
+    ax.plot([0.5], [0.5], "*", color=RED, ms=14, zorder=7)
+    ax.annotate("最大点 $(\\frac{1}{2}, \\frac{1}{2})$、値 $1$", (0.5, 0.5), xytext=(0.62, 0.9), fontsize=9, color=RED,
+                arrowprops=dict(arrowstyle="-", color=RED, lw=0.8))
+    ax.plot([0], [0], "o", color=GRAY, ms=7, zorder=6, clip_on=False)
+    ax.annotate("$\\boldsymbol{\\alpha} = \\boldsymbol{0}$、値 $0$", (0, 0), xytext=(0.1, 0.3), fontsize=8, color=INK_T,
+                arrowprops=dict(arrowstyle="-", color=GRAY, lw=0.8))
+    ax.plot([1.0], [0.25], "D", color=ORANGE, ms=6, zorder=6)
+    ax.text(0.93, 0.33, "$(1, \\frac{1}{4})$、値 $0.375$", fontsize=8, color=ORANGE,
+            bbox=dict(fc="white", ec="none", alpha=0.9, pad=1.5))
+    ax.set_xlabel("$\\alpha_3$"); ax.set_ylabel("$\\alpha_4$"); ax.set_xlim(0, 1.25); ax.set_ylim(0, 1.25); ax.set_aspect("equal")
+    ax.set_title("双対問題の目的関数（$\\alpha_1 = \\alpha_3 + \\alpha_4$、$\\alpha_2 = \\alpha_5 = 0$）", fontsize=9)
+    print("dual toy: q(1,1/4) =", 2 * 1.25 - 2 - 0.125)
+    save(fig, "appk_dual_toy")
+
+
+def fig_feature_1d():
+    """1-D data that no threshold separates becomes separable after x -> (x, x^2)."""
+    xs = np.array([-2.0, -1.0, 1.0, 2.0]); ys = np.array([1.0, -1.0, -1.0, 1.0])
+    P = np.c_[xs, xs ** 2]
+    w, b, a = _svm_dual(P, ys)
+    print("feature 1d: w", w, "b", b, "alpha", a, "margin", 1 / np.linalg.norm(w))
+    assert np.allclose(w, [0, 2 / 3], atol=1e-5) and abs(b + 5 / 3) < 1e-5
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.9), gridspec_kw={"width_ratios": [1, 1.05]})
+    ax = axes[0]
+    ax.axhline(0, color=GRAY, lw=1.0)
+    ax.scatter(xs[ys < 0], 0 * xs[ys < 0], s=70, color=BLUE, edgecolor=NAVY, zorder=5, label="$y = -1$")
+    ax.scatter(xs[ys > 0], 0 * xs[ys > 0], s=70, color=RED, marker="s", edgecolor="#7B241C", zorder=5, label="$y = +1$")
+    for x in xs:
+        ax.text(x, -0.16, f"${x:g}$", ha="center", va="top", fontsize=9)
+    r = np.sqrt(2.5)
+    for c in (-r, r):
+        ax.plot([c, c], [-0.35, 0.35], color=NAVY, lw=1.4, ls="--")
+    ax.text(0, 0.47, "境界が2つ必要\n（$x = \\pm\\sqrt{2.5} \\approx \\pm 1.58$）", ha="center", fontsize=8.5, color=NAVY)
+    ax.set_xlim(-3, 3); ax.set_ylim(-0.9, 1.1); ax.set_yticks([]); ax.set_xlabel("入力 $x$"); ax.grid(False)
+    ax.set_title("もとの空間（1次元）：1つの閾値では分けられない", fontsize=9.5); ax.legend(fontsize=8, loc="lower center", ncol=2)
+    ax = axes[1]
+    t = np.linspace(-2.6, 2.6, 200)
+    ax.plot(t, t ** 2, color=GRAY, lw=1.0, ls=":", label="曲線 $(x, x^2)$")
+    ax.fill_between([-3, 3], 1, 4, color=NAVY, alpha=0.10, lw=0)
+    ax.axhline(2.5, color=NAVY, lw=1.9, label="決定境界 $z_2 = 2.5$")
+    for c in (1, 4):
+        ax.axhline(c, color=NAVY, lw=0.9, ls="--")
+    ax.scatter(P[ys < 0, 0], P[ys < 0, 1], s=70, color=BLUE, edgecolor=NAVY, zorder=5)
+    ax.scatter(P[ys > 0, 0], P[ys > 0, 1], s=70, color=RED, marker="s", edgecolor="#7B241C", zorder=5)
+    ax.annotate("", xy=(0, 4), xytext=(0, 2.5), arrowprops=dict(arrowstyle="<->", color=RED, lw=1.3))
+    ax.text(0.12, 3.25, "マージン $1.5$", color=RED, fontsize=8.5, va="center")
+    for x in xs:
+        ax.plot([x, x], [-0.6, x ** 2], color=GRAY, lw=0.7, ls=":")
+    ax.set_xlim(-3, 3); ax.set_ylim(-0.6, 6.2); ax.set_xlabel("$z_1 = x$"); ax.set_ylabel("$z_2 = x^2$")
+    ax.set_title("特徴空間（2次元）：直線で分けられる", fontsize=9.5); ax.legend(fontsize=7.8, loc="upper center")
+    save(fig, "appk_feature_1d")
+
+
+def _ring(seed=4, n=30):
+    rng = np.random.default_rng(seed)
+    r1 = rng.uniform(0.0, 0.9, n) ** 0.5 * 0.95; t1 = rng.uniform(0, 2 * np.pi, n)
+    r2 = rng.uniform(1.55, 2.15, n); t2 = rng.uniform(0, 2 * np.pi, n)
+    X = np.vstack([np.c_[r1 * np.cos(t1), r1 * np.sin(t1)], np.c_[r2 * np.cos(t2), r2 * np.sin(t2)]])
+    return X, np.r_[-np.ones(n), np.ones(n)]
+
+
+def fig_feature_2d():
+    """Ring data: a circle in the input space is a straight line in the (x1^2, x2^2) plane."""
+    X, y = _ring()
+    Z = X ** 2
+    w, b, a = _svm_dual(Z, y)
+    print("feature 2d: w", w, "b", b, "nSV", int((a > 0).sum()), "margin(feature)", 1 / np.linalg.norm(w))
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.2))
+    ax = axes[0]
+    g = np.linspace(-2.6, 2.6, 300); G1, G2 = np.meshgrid(g, g)
+    F = w[0] * G1 ** 2 + w[1] * G2 ** 2 + b
+    ax.contourf(G1, G2, F, levels=[-1, 1], colors=[NAVY], alpha=0.10)
+    ax.contour(G1, G2, F, levels=[0], colors=NAVY, linewidths=1.9)
+    ax.contour(G1, G2, F, levels=[-1, 1], colors=NAVY, linewidths=0.9, linestyles="--")
+    _two_class(ax, X, y, s=22)
+    ax.scatter(*X[a > 0].T, s=150, facecolor="none", edgecolor=INK_T, linewidths=1.2, zorder=6, label="サポートベクター")
+    ax.set_xlim(-2.6, 2.6); ax.set_ylim(-2.6, 2.6); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    ax.set_title("もとの空間：境界は楕円", fontsize=9.5); ax.legend(fontsize=7.6, loc="upper right")
+    ax = axes[1]
+    xx = np.array([-0.5, 6.0])
+    for c, lw, ls in [(0, 1.9, "-"), (-1, 0.9, "--"), (1, 0.9, "--")]:
+        ax.plot(xx, (c - b - w[0] * xx) / w[1], color=NAVY, lw=lw, ls=ls)
+    ax.fill_between(xx, (-1 - b - w[0] * xx) / w[1], (1 - b - w[0] * xx) / w[1], color=NAVY, alpha=0.10, lw=0)
+    _two_class(ax, Z, y, s=22, labels=False)
+    ax.scatter(*Z[a > 0].T, s=150, facecolor="none", edgecolor=INK_T, linewidths=1.2, zorder=6)
+    ax.set_xlim(-0.2, 5.0); ax.set_ylim(-0.2, 5.0); ax.set_aspect("equal"); ax.set_xlabel("$z_1 = x_1^2$"); ax.set_ylabel("$z_2 = x_2^2$")
+    ax.set_title("特徴空間：境界は直線", fontsize=9.5)
+    save(fig, "appk_feature_2d")
+
+
+def fig_xor():
+    """XOR data with the quadratic polynomial kernel: f(x) = x1 * x2."""
+    X = np.array([[1.0, 1.0], [-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0]]); y = np.array([1.0, 1.0, -1.0, -1.0])
+    K = (1 + X @ X.T) ** 2
+    a, b = _ksvm(K, y)
+    print("xor: K\n", K, "\n alpha", a, "b", b, "q", a.sum() - 0.5 * (a * y) @ K @ (a * y))
+    assert np.allclose(a, 1 / 8, atol=1e-5) and abs(b) < 1e-5
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 4.0), gridspec_kw={"width_ratios": [1, 1.1]})
+    ax = axes[0]
+    g = np.linspace(-2.2, 2.2, 300); G1, G2 = np.meshgrid(g, g); F = G1 * G2
+    ax.contourf(G1, G2, F, levels=[-1, 1], colors=[NAVY], alpha=0.10)
+    ax.contour(G1, G2, F, levels=[0], colors=NAVY, linewidths=1.9)
+    ax.contour(G1, G2, F, levels=[-1, 1], colors=NAVY, linewidths=0.9, linestyles="--")
+    _two_class(ax, X, y, s=60)
+    for p, yy in zip(X, y):
+        ax.text(p[0] + 0.14 * np.sign(p[0]), p[1] + 0.2 * np.sign(p[1]), f"$({p[0]:g}, {p[1]:g})$", fontsize=8, ha="center", va="center")
+    ax.text(1.55, 0.42, "$f = +1$", fontsize=8, color=NAVY); ax.text(1.5, -0.5, "$f = -1$", fontsize=8, color=NAVY)
+    ax.set_xlim(-2.2, 2.2); ax.set_ylim(-2.2, 2.2); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    ax.set_title("もとの空間：$f(\\boldsymbol{x}) = x_1 x_2$、境界は2本の座標軸", fontsize=9.5); ax.legend(fontsize=7.6, loc="upper left")
+    ax = axes[1]
+    r2 = np.sqrt(2)
+    ax.axvspan(-r2, r2, color=NAVY, alpha=0.10, lw=0)
+    ax.axvline(0, color=NAVY, lw=1.9)
+    for c in (-r2, r2):
+        ax.axvline(c, color=NAVY, lw=0.9, ls="--")
+    ax.axhline(0, color=GRAY, lw=1.0)
+    ax.scatter([-r2], [0], s=90, color=BLUE, edgecolor=NAVY, zorder=5)
+    ax.scatter([r2], [0], s=90, color=RED, marker="s", edgecolor="#7B241C", zorder=5)
+    ax.text(-r2, 0.2, "$(1,-1)$ と $(-1,1)$\nが重なる", ha="center", fontsize=8, color=NAVY)
+    ax.text(r2, 0.2, "$(1,1)$ と $(-1,-1)$\nが重なる", ha="center", fontsize=8, color="#7B241C")
+    ax.annotate("", xy=(r2, -0.28), xytext=(0, -0.28), arrowprops=dict(arrowstyle="<->", color=RED, lw=1.3))
+    ax.text(r2 / 2, -0.4, "マージン $\\sqrt{2}$", color=RED, fontsize=8.5, ha="center")
+    ax.set_xlim(-2.4, 2.4); ax.set_ylim(-0.8, 0.8); ax.set_yticks([]); ax.grid(False)
+    ax.set_xlabel("特徴空間の第5成分 $\\sqrt{2}\\,x_1 x_2$")
+    ax.set_title("特徴空間の $\\boldsymbol{w}$ の向きに沿って見る", fontsize=9.5)
+    save(fig, "appk_xor")
+
+
+def fig_rbf_bumps():
+    """Gaussian kernel as a similarity, and a 1-D decision function as a sum of bumps."""
+    xs = np.array([-2.0, -1.0, 1.0, 2.0]); ys = np.array([1.0, -1.0, -1.0, 1.0])
+    ell = 1.0
+    K = _k_gauss(xs[:, None], xs[:, None], ell)
+    a, b = _ksvm(K, ys)
+    print("rbf 1d: K\n", np.round(K, 4), "\n alpha", a, "b", b, "f(x_i)", (a * ys) @ K + b)
+    fig, axes = plt.subplots(1, 2, figsize=(9.2, 3.8))
+    ax = axes[0]
+    d = np.linspace(-4, 4, 400)
+    for l, col, ls in [(0.5, BLUE, "--"), (1.0, NAVY, "-"), (2.0, ORANGE, "-.")]:
+        ax.plot(d, np.exp(-d ** 2 / (2 * l ** 2)), color=col, lw=1.8, ls=ls, label=f"$\\ell = {l:g}$")
+        ax.plot([l, -l], [np.exp(-0.5)] * 2, "o", color=col, ms=4.5, zorder=6)
+    ax.axhline(np.exp(-0.5), color=GRAY, lw=0.8, ls=":")
+    ax.text(-3.9, np.exp(-0.5) + 0.03, "$e^{-1/2} \\approx 0.61$", fontsize=8, color=GRAY)
+    ax.set_xlabel("ずれ $x - z$"); ax.set_ylabel("$k(x, z)$"); ax.set_ylim(-0.05, 1.12)
+    ax.set_title("ガウスカーネル：近いほど $1$、遠いほど $0$", fontsize=9.5); ax.legend(fontsize=8, loc="upper right")
+    ax = axes[1]
+    t = np.linspace(-4, 4, 500)
+    Kt = _k_gauss(t[:, None], xs[:, None], ell)
+    f = Kt @ (a * ys) + b
+    for i in range(4):
+        col = RED if ys[i] > 0 else BLUE
+        ax.plot(t, a[i] * ys[i] * Kt[:, i], color=col, lw=1.0, ls="--", alpha=0.9)
+    ax.plot([], [], color=RED, lw=1.0, ls="--", label="$y_i = +1$ の山 $\\alpha_i\\,k(x_i, x)$")
+    ax.plot([], [], color=BLUE, lw=1.0, ls="--", label="$y_i = -1$ の谷 $-\\alpha_i\\,k(x_i, x)$")
+    ax.plot(t, f, color=NAVY, lw=2.2, label="決定関数 $f(x)$")
+    ax.axhline(0, color=GRAY, lw=1.0)
+    for c in (-1, 1):
+        ax.axhline(c, color=NAVY, lw=0.8, ls=":")
+    ax.scatter(xs[ys < 0], ys[ys < 0], s=55, color=BLUE, edgecolor=NAVY, zorder=6)
+    ax.scatter(xs[ys > 0], ys[ys > 0], s=55, color=RED, marker="s", edgecolor="#7B241C", zorder=6)
+    roots = t[:-1][np.sign(f[:-1]) != np.sign(f[1:])]
+    for r in roots:
+        ax.axvline(r, color=NAVY, lw=1.0, ls="--", alpha=0.6)
+    print("rbf 1d roots", roots, "b", b)
+    ax.set_xlabel("入力 $x$"); ax.set_ylabel("値"); ax.set_xlim(-4, 4); ax.set_ylim(-4.4, 4.6)
+    ax.set_title("決定関数は、サポートベクターを中心とする山と谷の和", fontsize=9.5); ax.legend(fontsize=7.4, loc="upper center", ncol=1)
+    save(fig, "appk_rbf_bumps")
+
+
+def fig_rbf_grid():
+    """Two-moons data: the length scale of the Gaussian kernel controls the complexity of the boundary."""
+    X, y = _moons(40, 0.22, 5)
+    Xt, yt = _moons(400, 0.22, 99)
+    C = 10.0
+    fig, axes = plt.subplots(1, 3, figsize=(10.2, 3.7), sharey=True)
+    g1 = np.linspace(-1.9, 2.9, 220); g2 = np.linspace(-1.6, 2.1, 180); G1, G2 = np.meshgrid(g1, g2)
+    P = np.c_[G1.ravel(), G2.ravel()]
+    for ax, ell, name in zip(axes, [0.08, 0.5, 5.0], ["小さすぎる", "適切", "大きすぎる"]):
+        a, b = _ksvm(_k_gauss(X, X, ell), y, C)
+        F = (_k_gauss(P, X, ell) @ (a * y) + b).reshape(G1.shape)
+        tr = np.mean(np.sign(_k_gauss(X, X, ell) @ (a * y) + b) == y)
+        te = np.mean(np.sign(_k_gauss(Xt, X, ell) @ (a * y) + b) == yt)
+        nsv = int((a > 0).sum())
+        print(f"rbf grid ell={ell}: nSV={nsv} train={tr:.3f} test={te:.3f}")
+        ax.contourf(G1, G2, F, levels=[-1e9, 0, 1e9], colors=[BLUE, RED], alpha=0.10)
+        ax.contour(G1, G2, F, levels=[0], colors=NAVY, linewidths=1.8)
+        ax.contour(G1, G2, F, levels=[-1, 1], colors=NAVY, linewidths=0.7, linestyles="--")
+        _two_class(ax, X, y, s=16, labels=False)
+        ax.scatter(*X[a > 0].T, s=70, facecolor="none", edgecolor=INK_T, linewidths=0.8, zorder=6)
+        ax.set_title(f"$\\ell = {ell:g}$（{name}）\nSV {nsv}件、訓練 {tr * 100:.0f}%、テスト {te * 100:.1f}%", fontsize=9)
+        ax.set_xlim(-1.9, 2.9); ax.set_ylim(-1.6, 2.1); ax.set_aspect("equal"); ax.set_xlabel("$x_1$")
+    axes[0].set_ylabel("$x_2$")
+    save(fig, "appk_rbf_grid")
+
+
+def fig_cv_grid():
+    """5-fold cross-validation accuracy over (C, ell) for the two-moons data."""
+    X, y = _moons(40, 0.22, 5)
+    Cs = [0.1, 1.0, 10.0, 100.0]; ells = [0.08, 0.2, 0.5, 1.0, 2.0, 5.0]
+    rng = np.random.default_rng(0); idx = rng.permutation(len(y)); folds = np.array_split(idx, 5)
+    acc = np.zeros((len(Cs), len(ells)))
+    for i, C in enumerate(Cs):
+        for j, ell in enumerate(ells):
+            ok = 0
+            for f in folds:
+                tr = np.setdiff1d(idx, f)
+                a, b = _ksvm(_k_gauss(X[tr], X[tr], ell), y[tr], C)
+                ok += np.sum(np.sign(_k_gauss(X[f], X[tr], ell) @ (a * y[tr]) + b) == y[f])
+            acc[i, j] = ok / len(y)
+    print("cv grid\n", np.round(acc * 100, 1))
+    fig, ax = plt.subplots(figsize=(6.2, 3.3))
+    im = ax.imshow(acc * 100, cmap="Blues", vmin=40, vmax=100, aspect="auto", origin="lower")
+    for i in range(len(Cs)):
+        for j in range(len(ells)):
+            v = acc[i, j] * 100
+            ax.text(j, i, f"{v:.0f}", ha="center", va="center", fontsize=9, color="white" if v > 80 else "black",
+                    weight="bold" if v >= acc.max() * 100 - 1e-9 else "normal")
+    ax.set_xticks(range(len(ells))); ax.set_xticklabels([f"{e:g}" for e in ells])
+    ax.set_yticks(range(len(Cs))); ax.set_yticklabels([f"{c:g}" for c in Cs])
+    ax.set_xlabel("ガウスカーネルの幅 $\\ell$"); ax.set_ylabel("$C$"); ax.grid(False)
+    ax.set_title("5分割交差検証の正解率（%）", fontsize=9.5)
+    fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02)
+    save(fig, "appk_cv_grid")
+
+
+def fig_krr():
+    """Kernel ridge regression on the 11 points of chapter 1."""
+    rng = np.random.default_rng(3)
+    x = np.linspace(0, 1, 11); y = np.sin(2 * np.pi * x) * 0.8 + rng.normal(0, 0.18, x.size)
+    xs = np.linspace(-0.02, 1.02, 300)
+    ell = 0.15
+    K = _k_gauss(x[:, None], x[:, None], ell); Ks = _k_gauss(xs[:, None], x[:, None], ell)
+    fig, axes = plt.subplots(1, 3, figsize=(9.6, 2.9), sharey=True)
+    for ax, lam, lab in zip(axes, [1e-6, 1e-2, 1.0], ["10^{-6}", "0.01", "1"]):
+        c = np.linalg.solve(K + lam * np.eye(11), y)
+        ax.plot(xs, np.sin(2 * np.pi * xs) * 0.8, color=GRAY, ls="--", lw=1.2, label="真の関係")
+        ax.plot(xs, Ks @ c, color=RED, lw=1.8, label="カーネルリッジ回帰")
+        ax.scatter(x, y, s=22, color=NAVY, zorder=5, label="訓練データ")
+        tr = np.mean((K @ c - y) ** 2)
+        print(f"krr lam={lam}: train mse {tr:.4f}  |c| max {np.abs(c).max():.2f}")
+        ax.set_title(f"$\\lambda = {lab}$", fontsize=9.5); ax.set_xlabel("$x$"); ax.set_ylim(-1.6, 1.6)
+    axes[0].set_ylabel("$y$"); axes[0].legend(fontsize=7.3, loc="lower left")
+    save(fig, "appk_krr")
+
+
+# ---------------------------------------------------------------- chapter 11 (neural networks)
+def _act(name):
+    """Activation function and its derivative (as a function of the pre-activation z)."""
+    if name == "tanh":
+        return np.tanh, lambda z: 1 - np.tanh(z) ** 2
+    if name == "relu":
+        return lambda z: np.maximum(z, 0), lambda z: (z > 0).astype(float)
+    if name == "sigmoid":
+        sg = lambda z: 1 / (1 + np.exp(-z))
+        return sg, lambda z: sg(z) * (1 - sg(z))
+    raise ValueError(name)
+
+
+def _mlp_init(sizes, rng, scale=None):
+    """Weights ~ N(0, scale^2 / n_in) (scale=1: LeCun), zero biases."""
+    sc = 1.0 if scale is None else scale
+    return [[rng.normal(0, sc / np.sqrt(m), (n, m)), np.zeros(n)] for m, n in zip(sizes[:-1], sizes[1:])]
+
+
+def _mlp_forward(P, X, act):
+    """Forward pass. Hidden layers use `act`, the output layer is linear (logit). Returns zs, as_ (as_[0] = X)."""
+    h, _ = _act(act)
+    A = [X]; Z = []
+    for l, (W, b) in enumerate(P):
+        z = A[-1] @ W.T + b
+        Z.append(z)
+        A.append(z if l == len(P) - 1 else h(z))
+    return Z, A
+
+
+def _mlp_grad(P, X, y, act, wd=0.0):
+    """Mean cross-entropy loss with a sigmoid output, and its gradient by backpropagation."""
+    _, dh = _act(act)
+    Z, A = _mlp_forward(P, X, act)
+    logit = Z[-1][:, 0]
+    p = 1 / (1 + np.exp(-logit))
+    loss = np.mean(np.logaddexp(0, logit) - y * logit)
+    delta = ((p - y) / len(y))[:, None]
+    G = [None] * len(P)
+    for l in range(len(P) - 1, -1, -1):
+        G[l] = [delta.T @ A[l] + wd * P[l][0], delta.sum(0)]
+        if l > 0:
+            delta = (delta @ P[l][0]) * dh(Z[l - 1])
+    return loss, G
+
+
+def _mlp_train(X, y, sizes, act="tanh", lr=0.5, steps=2000, seed=0, wd=0.0, adam=False, scale=None, record=0):
+    """Full-batch gradient descent (or Adam). Returns parameters and the loss history."""
+    rng = np.random.default_rng(seed)
+    P = _mlp_init(sizes, rng, scale)
+    hist = []; snaps = []
+    m = [[np.zeros_like(W), np.zeros_like(b)] for W, b in P]; v = [[np.zeros_like(W), np.zeros_like(b)] for W, b in P]
+    for t in range(1, steps + 1):
+        loss, G = _mlp_grad(P, X, y, act, wd)
+        hist.append(loss)
+        if record and (t - 1) % record == 0:
+            snaps.append([[W.copy(), b.copy()] for W, b in P])
+        for l in range(len(P)):
+            for k in range(2):
+                if adam:
+                    m[l][k] = 0.9 * m[l][k] + 0.1 * G[l][k]; v[l][k] = 0.999 * v[l][k] + 0.001 * G[l][k] ** 2
+                    P[l][k] -= lr * (m[l][k] / (1 - 0.9 ** t)) / (np.sqrt(v[l][k] / (1 - 0.999 ** t)) + 1e-8)
+                else:
+                    P[l][k] -= lr * G[l][k]
+    return (P, np.array(hist), snaps) if record else (P, np.array(hist))
+
+
+def _mlp_logit(P, X, act):
+    return _mlp_forward(P, X, act)[0][-1][:, 0]
+
+
+_XOR_X = np.array([[0.0, 0.0], [1.0, 1.0], [0.0, 1.0], [1.0, 0.0]])
+_XOR_Y = np.array([0.0, 0.0, 1.0, 1.0])
+
+
+def _pts01(ax, X, y, s=70, labels=True):
+    """Scatter with y in {0, 1}: blue circles for 0, red squares for 1."""
+    ax.scatter(*X[y == 0].T, s=s, color=BLUE, edgecolor=NAVY, zorder=5, label="$y = 0$" if labels else None)
+    ax.scatter(*X[y == 1].T, s=s, color=RED, marker="s", edgecolor="#7B241C", zorder=5, label="$y = 1$" if labels else None)
+
+
+def fig_nn_xor_step():
+    """XOR with two step neurons (OR and AND): the hidden space is linearly separable."""
+    X, y = _XOR_X, _XOR_Y
+    fig, axes = plt.subplots(1, 2, figsize=(9.0, 4.0))
+    ax = axes[0]
+    t = np.array([-0.6, 1.6])
+    ax.fill_between(t, 0.5 - t, 1.5 - t, color=RED, alpha=0.10, lw=0)
+    ax.plot(t, 0.5 - t, color=GREEN, lw=1.8, label="ニューロン1の境界 $x_1 + x_2 = 0.5$")
+    ax.plot(t, 1.5 - t, color=ORANGE, lw=1.8, ls="--", label="ニューロン2の境界 $x_1 + x_2 = 1.5$")
+    _pts01(ax, X, y)
+    for p in X:
+        ax.text(p[0] + 0.07, p[1] + 0.09, f"$({p[0]:g}, {p[1]:g})$", fontsize=8.5)
+    ax.set_xlim(-0.6, 1.6); ax.set_ylim(-0.6, 1.6); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    ax.set_title("入力の空間：1本の直線では分けられない", fontsize=9.5); ax.legend(fontsize=7.4, loc="lower left")
+    ax = axes[1]
+    H = np.c_[(X.sum(1) > 0.5).astype(float), (X.sum(1) > 1.5).astype(float)]
+    ax.fill_between(t, t - 0.5, -0.6, color=RED, alpha=0.10, lw=0)
+    ax.plot(t, t - 0.5, color=NAVY, lw=1.9, label="出力のニューロンの境界 $a_1 - a_2 = 0.5$")
+    _pts01(ax, H, y, labels=False)
+    ax.text(0.06, 0.1, "$(0,0)$ から", fontsize=8.5); ax.text(1.07, -0.02, "$(0,1)$ と $(1,0)$ から\n（2件が重なる）", fontsize=8.5, va="top")
+    ax.text(0.62, 1.07, "$(1,1)$ から", fontsize=8.5)
+    ax.set_xlim(-0.6, 1.9); ax.set_ylim(-0.6, 1.6); ax.set_aspect("equal")
+    ax.set_xlabel("ニューロン1の出力 $a_1$"); ax.set_ylabel("ニューロン2の出力 $a_2$")
+    ax.set_title("中間層の出力の空間：1本の直線で分けられる", fontsize=9.5); ax.legend(fontsize=7.4, loc="upper left")
+    save(fig, "ch11_xor_step")
+
+
+def fig_nn_activations():
+    """Activation functions and their derivatives."""
+    z = np.linspace(-5, 5, 600)
+    sg = 1 / (1 + np.exp(-z))
+    fig, axes = plt.subplots(1, 2, figsize=(9.0, 3.5))
+    ax = axes[0]
+    ax.plot(z, (z > 0).astype(float), color=GRAY, lw=1.3, ls=":", label="ステップ関数")
+    ax.plot(z, sg, color=NAVY, lw=2.0, label="シグモイド $\\sigma(z)$")
+    ax.plot(z, np.tanh(z), color=GREEN, lw=1.8, ls="--", label="$\\tanh(z)$")
+    ax.plot(z, np.maximum(z, 0), color=RED, lw=1.8, ls="-.", label="ReLU $\\max(0, z)$")
+    ax.axhline(0, color="0.6", lw=0.7); ax.axvline(0, color="0.6", lw=0.7)
+    ax.set_ylim(-1.3, 3.0); ax.set_xlabel("$z$"); ax.set_ylabel("$h(z)$"); ax.set_title("活性化関数", fontsize=9.5); ax.legend(fontsize=7.8, loc="upper left")
+    ax = axes[1]
+    ax.plot(z, sg * (1 - sg), color=NAVY, lw=2.0, label="シグモイドの微分（最大 $0.25$）")
+    ax.plot(z, 1 - np.tanh(z) ** 2, color=GREEN, lw=1.8, ls="--", label="$\\tanh$ の微分（最大 $1$）")
+    ax.plot(z, (z > 0).astype(float), color=RED, lw=1.8, ls="-.", label="ReLU の微分（$0$ または $1$）")
+    ax.axhline(0, color="0.6", lw=0.7); ax.axvline(0, color="0.6", lw=0.7)
+    ax.set_ylim(-0.1, 1.45); ax.set_xlabel("$z$"); ax.set_ylabel("$h'(z)$"); ax.set_title("活性化関数の微分", fontsize=9.5); ax.legend(fontsize=7.8, loc="upper left")
+    save(fig, "ch11_activations")
+
+
+def _node(ax, xy, text, r=0.32, fc="white", ec=NAVY, fs=9, color=INK_T):
+    ax.add_patch(plt.Circle(xy, r, fc=fc, ec=ec, lw=1.3, zorder=4))
+    ax.text(xy[0], xy[1], text, ha="center", va="center", fontsize=fs, zorder=5, color=color)
+
+
+def _edge(ax, p, q, r=0.32, color=GRAY, lw=0.9, **kw):
+    p = np.array(p, float); q = np.array(q, float); u = (q - p) / np.linalg.norm(q - p)
+    ax.annotate("", xy=q - r * u, xytext=p + r * u, arrowprops=dict(arrowstyle="-|>", color=color, lw=lw, **kw), zorder=2)
+
+
+def fig_nn_xor_net():
+    """Wiring diagram of the three step neurons that compute XOR."""
+    fig, ax = plt.subplots(figsize=(8.6, 3.3))
+    xin = [(0, 2.4), (0, 0.4)]; hid = [(3.6, 2.4), (3.6, 0.4)]; out = (7.2, 1.4); r = 0.42
+    cols = [GREEN, ORANGE]; fcs = ["#E8F3EC", "#FDF1E3"]
+    for i, p in enumerate(xin):
+        _node(ax, p, f"$x_{i + 1}$", r=r, fc="#EAF1F8", fs=10)
+        for q in hid:
+            _edge(ax, p, q, r=r, color=NAVY, lw=1.1)
+    for j, q in enumerate(hid):
+        _node(ax, q, f"$a_{j + 1}$", r=r, fc=fcs[j], ec=cols[j], fs=10)
+        _edge(ax, q, out, r=r, color=NAVY, lw=1.1)
+    _node(ax, out, "$\\hat{y}$", r=r, fc="#FBEAE8", ec=RED, fs=10)
+    bb = dict(fc="white", ec="none", pad=1.0)
+    # weights on the edges (all input-to-hidden weights are 1)
+    for xy in [(1.8, 2.4), (1.8, 0.4), (0.9, 1.9), (0.9, 0.9)]:
+        ax.text(*xy, "$1$", ha="center", va="center", fontsize=9.5, color=NAVY, bbox=bb, zorder=3)
+    ax.text(5.4, 1.9, "$1$", ha="center", va="center", fontsize=9.5, color=NAVY, bbox=bb, zorder=3)
+    ax.text(5.4, 0.9, "$-1$", ha="center", va="center", fontsize=9.5, color=NAVY, bbox=bb, zorder=3)
+    # biases and the computation of each neuron
+    ax.text(3.6, 3.05, "ニューロン1（OR）\n$a_1 = h(x_1 + x_2 - 0.5)$", ha="center", va="bottom", fontsize=9, color=GREEN)
+    ax.text(3.6, -0.25, "ニューロン2（AND）\n$a_2 = h(x_1 + x_2 - 1.5)$", ha="center", va="top", fontsize=9, color=ORANGE)
+    ax.text(7.2, 2.05, "出力のニューロン\n$\\hat{y} = h(a_1 - a_2 - 0.5)$", ha="center", va="bottom", fontsize=9, color=RED)
+    ax.text(0, 3.05, "入力", ha="center", va="bottom", fontsize=9, color=NAVY)
+    ax.set_xlim(-0.9, 9.0); ax.set_ylim(-1.3, 4.0); ax.set_aspect("equal"); ax.axis("off")
+    save(fig, "ch11_xor_net")
+
+
+def fig_nn_diagram():
+    """Structure of a two-layer network (2 inputs, 3 hidden units, 1 output)."""
+    fig, ax = plt.subplots(figsize=(8.6, 3.9))
+    xin = [(0, 2.4), (0, 0.6)]; hid = [(3.2, 3.0), (3.2, 1.5), (3.2, 0.0)]; out = (6.4, 1.5)
+    for i, p in enumerate(xin):
+        _node(ax, p, f"$x_{i + 1}$", fc="#EAF1F8")
+        for q in hid:
+            _edge(ax, p, q)
+    for j, q in enumerate(hid):
+        _node(ax, q, f"$a^{{(1)}}_{j + 1}$", fc="#FDF1E3", ec=ORANGE, fs=8.5)
+        _edge(ax, q, out)
+    _node(ax, out, "$a^{(2)}$", fc="#FBEAE8", ec=RED, fs=9)
+    ax.annotate("", xy=(8.0, 1.5), xytext=(6.72, 1.5), arrowprops=dict(arrowstyle="-|>", color=GRAY, lw=0.9))
+    ax.text(8.1, 1.5, "予測 $\\hat{y}$", fontsize=9.5, va="center")
+    ax.text(0, 3.75, "入力層", ha="center", fontsize=9.5, color=NAVY); ax.text(3.2, 3.75, "中間層（隠れ層）", ha="center", fontsize=9.5, color=ORANGE)
+    ax.text(6.4, 3.75, "出力層", ha="center", fontsize=9.5, color=RED)
+    ax.text(1.6, -0.95, "第1層\n$\\boldsymbol{z}^{(1)} = \\boldsymbol{W}^{(1)}\\boldsymbol{x} + \\boldsymbol{b}^{(1)}$\n$\\boldsymbol{a}^{(1)} = h(\\boldsymbol{z}^{(1)})$", ha="center", va="top", fontsize=8.8)
+    ax.text(4.8, -0.95, "第2層\n$z^{(2)} = \\boldsymbol{w}^{(2)\\top}\\boldsymbol{a}^{(1)} + b^{(2)}$\n$a^{(2)} = h_{\\mathrm{out}}(z^{(2)})$", ha="center", va="top", fontsize=8.8)
+    ax.text(1.45, 2.95, "$W^{(1)}_{11}$", fontsize=8, color=GRAY); ax.text(1.4, 0.05, "$W^{(1)}_{32}$", fontsize=8, color=GRAY)
+    ax.text(4.75, 2.55, "$w^{(2)}_{1}$", fontsize=8, color=GRAY); ax.text(4.75, 0.45, "$w^{(2)}_{3}$", fontsize=8, color=GRAY)
+    ax.set_xlim(-0.8, 9.3); ax.set_ylim(-2.3, 4.1); ax.set_aspect("equal"); ax.axis("off")
+    save(fig, "ch11_network")
+
+
+def fig_nn_relu_xor():
+    """A hand-made ReLU network that computes XOR."""
+    X, y = _XOR_X, _XOR_Y
+    f = lambda s: np.maximum(s, 0) - 2 * np.maximum(s - 1, 0)
+    assert np.allclose(f(X.sum(1)), y)
+    fig, axes = plt.subplots(1, 3, figsize=(10.4, 3.5), gridspec_kw={"width_ratios": [1, 1, 1]})
+    ax = axes[0]
+    s = np.linspace(-1, 3, 400)
+    ax.plot(s, np.maximum(s, 0), color=GREEN, lw=1.5, ls="--", label="$a_1 = \\max(0, s)$")
+    ax.plot(s, -2 * np.maximum(s - 1, 0), color=ORANGE, lw=1.5, ls="-.", label="$-2a_2 = -2\\max(0, s - 1)$")
+    ax.plot(s, f(s), color=NAVY, lw=2.2, label="出力 $a_1 - 2a_2$")
+    ax.axhline(0.5, color=RED, lw=0.9, ls=":")
+    ax.scatter([0, 2], [0, 0], s=60, color=BLUE, edgecolor=NAVY, zorder=5); ax.scatter([1], [1], s=60, color=RED, marker="s", edgecolor="#7B241C", zorder=5)
+    ax.set_xlabel("$s = x_1 + x_2$"); ax.set_ylabel("値"); ax.set_ylim(-2.3, 3.1); ax.set_title("折れ線を足し合わせて山を作る", fontsize=9.5); ax.legend(fontsize=7.2, loc="upper left")
+    ax = axes[1]
+    g = np.linspace(-0.6, 1.6, 300); G1, G2 = np.meshgrid(g, g); F = f(G1 + G2)
+    ax.contourf(G1, G2, F, levels=[0.5, 10], colors=[RED], alpha=0.10)
+    ax.contour(G1, G2, F, levels=[0.5], colors=NAVY, linewidths=1.8)
+    cs = ax.contour(G1, G2, F, levels=[-0.5, 0, 0.25, 0.75, 1.0], colors=GRAY, linewidths=0.6)
+    _pts01(ax, X, y)
+    ax.set_xlim(-0.6, 1.6); ax.set_ylim(-0.6, 1.6); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    ax.set_title("入力の空間：出力が $0.5$ を超える帯", fontsize=9.5); ax.legend(fontsize=7.4, loc="lower left")
+    ax = axes[2]
+    H = np.c_[np.maximum(X.sum(1), 0), np.maximum(X.sum(1) - 1, 0)]
+    t = np.array([-0.4, 2.6])
+    ax.fill_between(t, (t - 0.5) / 2, -0.6, color=RED, alpha=0.10, lw=0)
+    ax.plot(t, (t - 0.5) / 2, color=NAVY, lw=1.8, label="$a_1 - 2a_2 = 0.5$")
+    _pts01(ax, H, y, labels=False)
+    ax.text(0.08, 0.12, "$(0,0)$", fontsize=8.5); ax.text(1.0, -0.2, "$(0,1)$、$(1,0)$", fontsize=8.5, ha="center", va="top"); ax.text(2.0, 1.12, "$(1,1)$", fontsize=8.5, ha="center")
+    ax.set_xlim(-0.4, 2.6); ax.set_ylim(-0.6, 1.6); ax.set_xlabel("$a_1$"); ax.set_ylabel("$a_2$")
+    ax.set_title("中間層の出力の空間", fontsize=9.5); ax.legend(fontsize=7.4, loc="upper left")
+    save(fig, "ch11_relu_xor")
+
+
+def fig_nn_relu_pieces():
+    """One-dimensional ReLU networks are piecewise-linear functions; more units give a better approximation."""
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.6))
+    ax = axes[0]
+    x = np.linspace(0, 1, 500)
+    units = [(1.5, 0.0), (-3.0, 0.3), (3.5, 0.7)]
+    tot = np.zeros_like(x)
+    for (c, k), col, ls in zip(units, [GREEN, ORANGE, BLUE], ["--", "-.", ":"]):
+        u = c * np.maximum(x - k, 0); tot += u
+        ax.plot(x, u, color=col, lw=1.4, ls=ls, label=f"${c:g}\\,\\max(0,\\ x - {k:g})$")
+        ax.axvline(k, color=col, lw=0.6, ls=":")
+    ax.plot(x, tot, color=NAVY, lw=2.2, label="3つの和")
+    ax.set_xlabel("$x$"); ax.set_ylabel("値"); ax.set_title("ReLU の和は折れ線になる", fontsize=9.5); ax.legend(fontsize=7.4, loc="lower left")
+    print("relu pieces: slopes", 1.5, 1.5 - 3.0, 1.5 - 3.0 + 3.5, "values at 0.3, 0.7, 1:", 0.45, 0.45 - 1.5 * 0.4, 0.45 - 0.6 + 2 * 0.3)
+    ax = axes[1]
+    target = np.sin(2 * np.pi * x)
+    ax.plot(x, target, color=GRAY, lw=1.3, ls="--", label="目標 $\\sin(2\\pi x)$")
+    for H, col, ls in [(2, ORANGE, "-."), (4, GREEN, "--"), (16, RED, "-")]:
+        kn = np.arange(H) / H
+        Phi = np.c_[np.ones_like(x), np.maximum(x[:, None] - kn[None, :], 0)]
+        c = np.linalg.lstsq(Phi, target, rcond=None)[0]
+        err = np.max(np.abs(Phi @ c - target))
+        print(f"relu fit H={H}: max err {err:.3f}")
+        ax.plot(x, Phi @ c, color=col, lw=1.6, ls=ls, label=f"中間層 {H} 個（最大誤差 {err:.2f}）")
+    ax.set_xlabel("$x$"); ax.set_ylabel("値"); ax.set_title("ニューロンを増やすと近似がよくなる", fontsize=9.5); ax.legend(fontsize=7.4, loc="upper right")
+    save(fig, "ch11_relu_pieces")
+
+
+def _box(ax, xy, text, w=1.1, h=0.62, fc="white", ec=NAVY, fs=9):
+    ax.add_patch(mpatches.FancyBboxPatch((xy[0] - w / 2, xy[1] - h / 2), w, h, boxstyle="round,pad=0.03", fc=fc, ec=ec, lw=1.2, zorder=4))
+    ax.text(xy[0], xy[1], text, ha="center", va="center", fontsize=fs, zorder=5)
+
+
+def fig_nn_compgraph():
+    """Computational graph of one sigmoid neuron with the cross-entropy loss: forward values and backward derivatives."""
+    x, w, b, y = 2.0, 0.5, -1.0, 1.0
+    z = w * x + b; a = 1 / (1 + np.exp(-z)); L = -np.log(a)
+    dLda = -1 / a; dadz = a * (1 - a); dLdz = dLda * dadz
+    print("compgraph: z", z, "a", a, "L", L, "dL/da", dLda, "da/dz", dadz, "dL/dz", dLdz, "dL/dw", dLdz * x, "dL/db", dLdz)
+    fig, ax = plt.subplots(figsize=(9.6, 3.9))
+    pos = {"w": (0, 2.7), "x": (0, 1.2), "b": (0, -0.3), "z": (3.9, 1.2), "a": (7.7, 1.2), "L": (11.5, 1.2)}
+    _box(ax, pos["w"], "$w = 0.5$", w=1.2, fc="#EAF1F8"); _box(ax, pos["x"], "$x = 2$", w=1.2, fc="#F2F2F2", ec=GRAY); _box(ax, pos["b"], "$b = -1$", w=1.2, fc="#EAF1F8")
+    _box(ax, pos["z"], "$z = wx + b$", w=1.6); _box(ax, pos["a"], "$a = \\sigma(z)$", w=1.6); _box(ax, pos["L"], "$L = -\\log a$", w=1.7, fc="#FBEAE8", ec=RED)
+    def pair(s, e, off):
+        s = np.array(s, float); e = np.array(e, float); o = np.array(off, float)
+        ax.annotate("", xy=e + o, xytext=s + o, arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.1))
+        ax.annotate("", xy=s - o, xytext=e - o, arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.1, ls="--"))
+    pair((0.7, 2.6), (3.0, 1.45), (0.03, 0.08)); pair((0.7, -0.2), (3.0, 0.95), (-0.03, 0.08))
+    ax.annotate("", xy=(3.0, 1.2), xytext=(0.7, 1.2), arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.1))
+    pair((4.8, 1.2), (6.8, 1.2), (0, 0.08)); pair((8.6, 1.2), (10.55, 1.2), (0, 0.08))
+    ax.text(5.8, 1.42, "$z = 0$", ha="center", va="bottom", fontsize=8.6, color=NAVY)
+    ax.text(9.57, 1.42, "$a = 0.5$", ha="center", va="bottom", fontsize=8.6, color=NAVY)
+    ax.text(11.5, 1.72, "$L = 0.693$", ha="center", va="bottom", fontsize=8.6, color=NAVY)
+    ax.text(9.57, 0.72, "$\\dfrac{\\partial L}{\\partial a} = -\\dfrac{1}{a} = -2$", ha="center", va="top", fontsize=8.6, color=RED)
+    ax.text(5.8, 0.72, "$\\dfrac{\\partial L}{\\partial z} = -2 \\times 0.25 = -0.5$", ha="center", va="top", fontsize=8.6, color=RED)
+    ax.text(7.7, 1.72, "この箱の微分\n$\\partial a/\\partial z = a(1 - a) = 0.25$", ha="center", va="bottom", fontsize=8.0, color=GRAY)
+    ax.text(3.9, 1.72, "この箱の微分\n$\\partial z/\\partial w = x = 2$、$\\partial z/\\partial b = 1$", ha="center", va="bottom", fontsize=8.0, color=GRAY)
+    ax.text(0, 3.2, "$\\dfrac{\\partial L}{\\partial w} = -0.5 \\times 2 = -1$", ha="center", va="bottom", fontsize=8.6, color=RED)
+    ax.text(0, -0.8, "$\\dfrac{\\partial L}{\\partial b} = -0.5 \\times 1 = -0.5$", ha="center", va="top", fontsize=8.6, color=RED)
+    ax.plot([], [], color=NAVY, lw=1.1, label="順方向：値を計算する"); ax.plot([], [], color=RED, lw=1.1, ls="--", label="逆方向：微分を掛けながら戻る")
+    ax.legend(fontsize=8.2, loc="lower right", frameon=False)
+    ax.set_xlim(-1.6, 12.6); ax.set_ylim(-1.7, 4.0); ax.axis("off")
+    save(fig, "ch11_compgraph")
+
+
+def fig_nn_bp_steps():
+    """Four stages of backpropagation in a two-layer network, one diagram per stage."""
+    titles = ["段階1：出力層の誤差信号", "段階2：出力層の重みについての微分", "段階3：誤差信号を中間層に戻す", "段階4：中間層の重みについての微分"]
+    FADE = "#C9CED3"; MUTE = "#D98880"
+
+    def arrow(ax, p, q, color=GRAY, lw=1.1, ls="-", z=2):
+        ax.annotate("", xy=q, xytext=p, arrowprops=dict(arrowstyle="-|>", color=color, lw=lw, ls=ls, shrinkA=0, shrinkB=0), zorder=z)
+
+    def rbox(ax, xy, w, h, text, ec=NAVY, fc="white", lw=1.3, fs=10):
+        ax.add_patch(mpatches.FancyBboxPatch((xy[0] - w / 2, xy[1] - h / 2), w, h, boxstyle="round,pad=0.04", fc=fc, ec=ec, lw=lw, zorder=4))
+        ax.text(xy[0], xy[1], text, ha="center", va="center", fontsize=fs, zorder=5)
+
+    for st in (1, 2, 3, 4):
+        fig, ax = plt.subplots(figsize=(8.6, 3.0))
+        # faded part: the other inputs and the other hidden neurons
+        ax.add_patch(plt.Circle((0, 0.5), 0.38, fc="white", ec=FADE, lw=1.1, zorder=4))
+        rbox(ax, (3.6, 0.5), 1.6, 0.66, "", ec=FADE, lw=1.1)
+        for p, q in [((0.4, 2.2), (2.74, 0.62)), ((0.4, 0.6), (2.74, 2.18)), ((0.4, 0.5), (2.74, 0.5)), ((4.46, 0.5), (6.54, 1.22))]:
+            arrow(ax, p, q, color=FADE, lw=0.9, z=1)
+        # focused path: x_k -> neuron j -> output -> loss
+        ax.add_patch(plt.Circle((0, 2.3), 0.38, fc="#EAF1F8", ec=NAVY, lw=1.3, zorder=4)); ax.text(0, 2.3, "$x_k$", ha="center", va="center", fontsize=10.5, zorder=5)
+        rbox(ax, (3.6, 2.3), 1.6, 0.66, "$z^{(1)}_j \\rightarrow a^{(1)}_j$", ec=RED if st == 3 else ORANGE, fc="#FDF1E3", lw=2.4 if st == 3 else 1.3)
+        rbox(ax, (7.4, 1.4), 1.6, 0.66, "$z^{(2)} \\rightarrow \\hat{y}$", ec=RED, fc="#FBEAE8", lw=2.4 if st == 1 else 1.3)
+        rbox(ax, (10.0, 1.4), 0.7, 0.66, "$L$", ec=GRAY, fc="#F2F3F4")
+        e1 = ((0.4, 2.3), (2.74, 2.3)); e2 = ((4.46, 2.25), (6.54, 1.6))
+        arrow(ax, *e1, color=RED if st == 4 else NAVY, lw=3.0 if st == 4 else 1.2)
+        arrow(ax, *e2, color=RED if st == 2 else NAVY, lw=3.0 if st == 2 else 1.2)
+        arrow(ax, (8.26, 1.5), (9.6, 1.5), color=NAVY, lw=1.2)
+        ax.text(1.55, 2.45, "$W^{(1)}_{jk}$", ha="center", va="bottom", fontsize=10, color=RED if st == 4 else NAVY)
+        ax.text(5.65, 2.02, "$w^{(2)}_j$", ha="left", va="bottom", fontsize=10, color=RED if st == 2 else NAVY)
+        ax.text(3.6, 2.72, "活性化関数 $h$", ha="center", va="bottom", fontsize=7.5, color=GRAY) if st == 1 else None
+        # backward flow from the loss to the output neuron
+        arrow(ax, (9.6, 1.27), (8.3, 1.27), color=RED if st == 1 else MUTE, lw=1.6 if st == 1 else 1.1, ls="--")
+        if st == 1:
+            ax.text(7.4, 0.72, "$\\delta^{(2)} = \\frac{\\partial L}{\\partial z^{(2)}} = \\hat{y} - y$", ha="center", va="top", fontsize=12, color=RED)
+            ax.text(8.95, 1.14, "損失から戻る", ha="center", va="top", fontsize=7.5, color=RED)
+        else:
+            ax.text(7.4, 0.86, "$\\delta^{(2)}$", ha="center", va="top", fontsize=11, color=RED if st in (2, 3) else MUTE)
+        if st == 2:
+            ax.text(6.0, 3.05, "$\\frac{\\partial L}{\\partial w^{(2)}_j} = \\delta^{(2)}\\, a^{(1)}_j$", ha="center", va="bottom", fontsize=12.5, color=RED)
+            ax.annotate("入ってくる値 $a^{(1)}_j$", xy=(4.5, 2.24), xytext=(4.3, 2.85), fontsize=7.8, color=RED, ha="right", va="bottom", arrowprops=dict(arrowstyle="-", color=RED, lw=0.7))
+            ax.annotate("誤差信号 $\\delta^{(2)}$", xy=(6.75, 1.72), xytext=(7.1, 2.45), fontsize=7.8, color=RED, ha="left", va="bottom", arrowprops=dict(arrowstyle="-", color=RED, lw=0.7))
+        if st >= 3:
+            # backward flow from the output neuron to hidden neuron j, along the same connection
+            arrow(ax, (6.5, 1.3), (4.5, 1.93), color=RED if st == 3 else MUTE, lw=1.6 if st == 3 else 1.1, ls="--")
+        if st == 3:
+            ax.text(5.35, 1.42, "$\\times\\, w^{(2)}_j$", ha="right", va="top", fontsize=10.5, color=RED)
+            ax.text(3.6, 1.82, "$\\times\\, h'(z^{(1)}_j)$", ha="center", va="top", fontsize=10.5, color=RED)
+            ax.text(3.6, 2.82, "$\\delta^{(1)}_j = \\delta^{(2)}\\, w^{(2)}_j\\, h'(z^{(1)}_j)$", ha="center", va="bottom", fontsize=12.5, color=RED)
+        if st == 4:
+            ax.text(3.6, 2.76, "誤差信号 $\\delta^{(1)}_j$", ha="center", va="bottom", fontsize=9.5, color=RED)
+            ax.text(1.3, 3.2, "$\\frac{\\partial L}{\\partial W^{(1)}_{jk}} = \\delta^{(1)}_j\\, x_k$", ha="center", va="bottom", fontsize=12.5, color=RED)
+            ax.annotate("入ってくる値 $x_k$", xy=(0.7, 2.27), xytext=(1.0, 1.75), fontsize=7.8, color=RED, ha="left", va="top", bbox=dict(fc="white", ec="none", pad=1.0), zorder=6, arrowprops=dict(arrowstyle="-", color=RED, lw=0.7))
+        ax.text(-0.75, 3.95, titles[st - 1], ha="left", va="top", fontsize=10, color=INK_T, fontweight="bold")
+        ax.set_xlim(-0.8, 10.7); ax.set_ylim(0.0, 4.0); ax.set_aspect("equal"); ax.axis("off")
+        save(fig, f"ch11_bp_step{st}")
+
+
+def fig_nn_backprop():
+    """Numerical example of backpropagation in a 2-2-1 ReLU network."""
+    x = np.array([1.0, 2.0]); y = 1.0
+    W1 = np.array([[1.0, 1.0], [1.0, -1.0]]); b1 = np.array([0.0, 0.5]); w2 = np.array([0.5, -1.0]); b2 = 0.5
+    def fwd(W1, b1, w2, b2):
+        z1 = W1 @ x + b1; a1 = np.maximum(z1, 0); yh = w2 @ a1 + b2
+        return z1, a1, yh, 0.5 * (yh - y) ** 2
+    z1, a1, yh, L = fwd(W1, b1, w2, b2)
+    d2 = yh - y; d1 = d2 * w2 * (z1 > 0)
+    gW1 = np.outer(d1, x)
+    eps = 1e-6; num = np.zeros_like(W1)
+    for i in range(2):
+        for j in range(2):
+            Wp = W1.copy(); Wp[i, j] += eps; Wm = W1.copy(); Wm[i, j] -= eps
+            num[i, j] = (fwd(Wp, b1, w2, b2)[3] - fwd(Wm, b1, w2, b2)[3]) / (2 * eps)
+    assert np.allclose(num, gW1, atol=1e-6)
+    eta = 0.1
+    L2 = fwd(W1 - eta * gW1, b1 - eta * d1, w2 - eta * d2 * a1, b2 - eta * d2)
+    print("backprop ex: z1", z1, "a1", a1, "yhat", yh, "L", L, "d2", d2, "d1", d1, "gW1", gW1.tolist(), "gw2", d2 * a1, "after:", L2[2], L2[3])
+    fig, ax = plt.subplots(figsize=(9.4, 4.2))
+    xin = [(0, 2.6), (0, 0.4)]; hid = [(3.6, 2.6), (3.6, 0.4)]; out = (7.2, 1.5); r = 0.42
+    _node(ax, xin[0], "$x_1 = 1$", r=r, fc="#F2F2F2", ec=GRAY, fs=8.3); _node(ax, xin[1], "$x_2 = 2$", r=r, fc="#F2F2F2", ec=GRAY, fs=8.3)
+    _node(ax, hid[0], "$z = 3$\n$a = 3$", r=0.5, fc="#FDF1E3", ec=ORANGE, fs=8.3); _node(ax, hid[1], "$z = -0.5$\n$a = 0$", r=0.5, fc="#FDF1E3", ec=ORANGE, fs=8.3)
+    _node(ax, out, "$\\hat{y} = 2$", r=0.5, fc="#FBEAE8", ec=RED, fs=8.8)
+    lab = [[("$1$", (1.5, 2.78)), ("$1$", (1.15, 1.25))], [("$1$", (1.15, 1.95)), ("$-1$", (1.5, 0.2))]]
+    for j, q in enumerate(hid):
+        for i, p in enumerate(xin):
+            _edge(ax, p, q, r=0.5, color=NAVY)
+            ax.text(*lab[j][i][1], lab[j][i][0], fontsize=8.5, color=NAVY, ha="center")
+        _edge(ax, q, out, r=0.5, color=NAVY)
+    ax.text(5.4, 2.3, "$0.5$", fontsize=8.5, color=NAVY); ax.text(5.4, 0.62, "$-1$", fontsize=8.5, color=NAVY)
+    ax.text(3.6, 3.3, "$b^{(1)}_1 = 0$", fontsize=8, ha="center", color=NAVY); ax.text(3.6, -0.3, "$b^{(1)}_2 = 0.5$", fontsize=8, ha="center", va="top", color=NAVY)
+    ax.text(7.2, 2.2, "$b^{(2)} = 0.5$", fontsize=8, ha="center", color=NAVY)
+    ax.annotate("", xy=(9.0, 1.5), xytext=(7.75, 1.5), arrowprops=dict(arrowstyle="-|>", color=NAVY, lw=1.0))
+    ax.text(9.1, 1.5, "$L = \\frac{1}{2}(\\hat{y} - y)^2 = 0.5$\n（正解 $y = 1$）", fontsize=8.8, va="center")
+    ax.text(7.2, 0.72, "$\\delta^{(2)} = \\hat{y} - y = 1$", fontsize=8.5, color=RED, ha="center", va="top")
+    ax.text(3.6, 1.95, "$\\delta^{(1)}_1 = 1 \\times 0.5 \\times 1 = 0.5$", fontsize=8.5, color=RED, ha="center", va="top")
+    ax.text(3.6, 1.05, "$\\delta^{(1)}_2 = 1 \\times (-1) \\times 0 = 0$", fontsize=8.5, color=RED, ha="center", va="bottom")
+    ax.annotate("", xy=(4.3, 1.5), xytext=(6.6, 1.5), arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.3, ls="--"))
+    ax.text(5.45, 1.58, "誤差を逆向きに伝える", fontsize=8, color=RED, ha="center")
+    ax.plot([], [], color=NAVY, lw=1.1, label="順伝播（紺）：値 $z$、$a$、$\\hat{y}$"); ax.plot([], [], color=RED, lw=1.1, ls="--", label="逆伝播（赤）：誤差信号 $\\delta$")
+    ax.legend(fontsize=8, loc="lower right", frameon=False, bbox_to_anchor=(1.0, -0.08))
+    ax.set_xlim(-0.8, 11.6); ax.set_ylim(-0.9, 3.7); ax.set_aspect("equal"); ax.axis("off")
+    save(fig, "ch11_backprop")
+
+
+def fig_nn_train_xor():
+    """Training a 2-2-1 network on XOR from different initial values."""
+    X, y = _XOR_X, _XOR_Y
+    fig, axes = plt.subplots(1, 3, figsize=(10.4, 3.5))
+    ax = axes[0]
+    res = {}
+    for H in (2, 4):
+        ok = 0; runs = []
+        for seed in range(20):
+            P, hist = _mlp_train(X, y, [2, H, 1], act="tanh", lr=0.5, steps=3000, seed=seed, scale=2.0)
+            good = bool(np.all((_mlp_logit(P, X, "tanh") > 0) == (y > 0.5)))
+            ok += good; runs.append((seed, hist, good, P))
+        res[H] = (ok, runs)
+        print(f"train xor H={H}: success {ok}/20, final losses", np.round(sorted(r[1][-1] for r in runs), 3))
+    for seed, hist, good, P in res[2][1]:
+        ax.plot(hist, color=NAVY if good else RED, lw=0.9, alpha=0.75)
+    ax.plot([], [], color=NAVY, lw=1.2, label=f"4件とも正しく分類（{res[2][0]} 回）"); ax.plot([], [], color=RED, lw=1.2, label=f"途中で止まる（{20 - res[2][0]} 回）")
+    ax.set_xscale("log"); ax.set_xlabel("更新の回数"); ax.set_ylabel("損失（交差エントロピーの平均）"); ax.set_title("中間層 2 個：初期値を変えた 20 回", fontsize=9.5); ax.legend(fontsize=7.5, loc="lower left")
+    g = np.linspace(-0.6, 1.6, 200); G1, G2 = np.meshgrid(g, g); Pg = np.c_[G1.ravel(), G2.ravel()]
+    for ax, want, title in [(axes[1], True, "成功した例"), (axes[2], False, "失敗した例")]:
+        sel = [r for r in res[2][1] if r[2] == want]
+        if not sel:
+            ax.axis("off"); continue
+        seed, hist, good, P = sel[0]
+        F = (1 / (1 + np.exp(-_mlp_logit(P, Pg, "tanh")))).reshape(G1.shape)
+        cf = ax.contourf(G1, G2, F, levels=np.linspace(0, 1, 11), cmap="RdBu_r", alpha=0.55)
+        ax.contour(G1, G2, F, levels=[0.5], colors=NAVY, linewidths=1.8)
+        _pts01(ax, X, y, labels=False)
+        pr = 1 / (1 + np.exp(-_mlp_logit(P, X, "tanh")))
+        print(f"  {title}: seed {seed} final loss {hist[-1]:.4f} probs {np.round(pr, 3)}")
+        for p, q in zip(X, pr):
+            ax.text(p[0] + 0.08, p[1] + 0.1, f"{q:.2f}", fontsize=8.5)
+        ax.set_xlim(-0.6, 1.6); ax.set_ylim(-0.6, 1.6); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+        ax.set_title(f"{title}（損失 {hist[-1]:.3f}）", fontsize=9.5)
+    save(fig, "ch11_train_xor")
+
+
+def fig_nn_init():
+    """Scale of the initial weights and the spread of activations across layers (tanh, width 200, 10 layers)."""
+    rng = np.random.default_rng(0)
+    n, Lyr = 200, 10
+    X = rng.normal(0, 1, (1000, n))
+    fig, axes = plt.subplots(1, 2, figsize=(9.4, 3.6))
+    ax = axes[0]; store = {}
+    for sc, col, ls, name in [(0.3, BLUE, "--", "小さすぎる（標準偏差 $0.3/\\sqrt{n}$）"), (1.0, NAVY, "-", "LeCun の初期化（$1/\\sqrt{n}$）"), (4.0, RED, "-.", "大きすぎる（$4/\\sqrt{n}$）")]:
+        A = X; sd = [A.std()]; sat = []
+        for l in range(Lyr):
+            W = rng.normal(0, sc / np.sqrt(n), (n, n)); A = np.tanh(A @ W.T); sd.append(A.std()); sat.append(np.mean(np.abs(A) > 0.97))
+        store[sc] = A
+        print(f"init scale {sc}: std by layer", np.round(sd, 4), "saturated last", sat[-1])
+        ax.plot(range(Lyr + 1), sd, marker="o", color=col, ls=ls, lw=1.6, ms=4, label=name)
+    ax.set_yscale("log"); ax.set_xlabel("層の番号（0 は入力）"); ax.set_ylabel("出力の標準偏差"); ax.set_title("層を通るごとの出力の広がり", fontsize=9.5); ax.legend(fontsize=7.6, loc="lower left")
+    ax = axes[1]
+    bins = np.linspace(-1, 1, 41)
+    for sc, col, name in [(0.3, BLUE, "小さすぎる"), (1.0, NAVY, "LeCun"), (4.0, RED, "大きすぎる")]:
+        ax.hist(store[sc].ravel(), bins=bins, histtype="step", color=col, lw=1.5, density=True, label=name)
+    ax.set_yscale("log"); ax.set_xlabel("第10層の出力 $a$"); ax.set_ylabel("密度（対数目盛り）"); ax.set_title("第10層の出力の分布", fontsize=9.5); ax.legend(fontsize=7.6, loc="upper center")
+    save(fig, "ch11_init")
+
+
+def fig_nn_overfit():
+    """Two-moons data: number of hidden units and weight decay."""
+    X, y = _moons(40, 0.35, 5); y01 = (y > 0).astype(float)
+    Xt, yt = _moons(1000, 0.35, 99); yt01 = (yt > 0).astype(float)
+    cfgs = [(1, 0.0, "中間層 1 個"), (4, 0.0, "中間層 4 個"), (100, 0.0, "中間層 100 個"), (100, 3e-3, "中間層 100 個＋重み減衰")]
+    fig, axes = plt.subplots(1, 4, figsize=(11.6, 3.3), sharey=True)
+    g1 = np.linspace(-1.9, 2.9, 200); g2 = np.linspace(-1.6, 2.1, 160); G1, G2 = np.meshgrid(g1, g2); Pg = np.c_[G1.ravel(), G2.ravel()]
+    for ax, (H, wd, name) in zip(axes, cfgs):
+        P, hist = _mlp_train(X, y01, [2, H, 1], act="tanh", lr=0.02, steps=5000 if H == 1 else 20000, seed=1, wd=wd, adam=True, scale=2.0)
+        tr = np.mean((_mlp_logit(P, X, "tanh") > 0) == (y01 > 0.5)); te = np.mean((_mlp_logit(P, Xt, "tanh") > 0) == (yt01 > 0.5))
+        print(f"overfit H={H} wd={wd}: loss {hist[-1]:.4f} train {tr:.3f} test {te:.3f}")
+        F = _mlp_logit(P, Pg, "tanh").reshape(G1.shape)
+        ax.contourf(G1, G2, F, levels=[-1e9, 0, 1e9], colors=[BLUE, RED], alpha=0.10)
+        ax.contour(G1, G2, F, levels=[0], colors=NAVY, linewidths=1.7)
+        _pts01(ax, X, y01, s=16, labels=False)
+        ax.set_title(f"{name}\n訓練 {tr * 100:.0f}%、テスト {te * 100:.1f}%", fontsize=9)
+        ax.set_xlim(-1.9, 2.9); ax.set_ylim(-1.6, 2.1); ax.set_aspect("equal"); ax.set_xlabel("$x_1$")
+    axes[0].set_ylabel("$x_2$")
+    save(fig, "ch11_overfit")
+
+
+def fig_nn_hidden():
+    """The trained 2-2-1 network on XOR: what the two hidden units learned."""
+    X, y = _XOR_X, _XOR_Y
+    P, hist = _mlp_train(X, y, [2, 2, 1], act="tanh", lr=0.5, steps=3000, seed=2, scale=2.0)
+    Z, A = _mlp_forward(P, X, "tanh")
+    W1, b1 = P[0]; w2, b2 = P[1][0][0], P[1][1][0]
+    print("hidden (trained xor): W1", np.round(W1, 2).tolist(), "b1", np.round(b1, 2), "w2", np.round(w2, 2), "b2", round(float(b2), 2), "\n  hidden", np.round(A[1], 2).tolist(), "loss", hist[-1])
+    assert np.all((Z[-1][:, 0] > 0) == (y > 0.5))
+    fig, axes = plt.subplots(1, 2, figsize=(9.0, 4.0))
+    ax = axes[0]
+    g = np.linspace(-0.6, 1.6, 300); G1, G2 = np.meshgrid(g, g)
+    F = _mlp_logit(P, np.c_[G1.ravel(), G2.ravel()], "tanh").reshape(G1.shape)
+    ax.contourf(G1, G2, F, levels=[0, 1e9], colors=[RED], alpha=0.10)
+    ax.contour(G1, G2, F, levels=[0], colors=NAVY, linewidths=1.8)
+    t = np.array([-0.6, 1.6])
+    for j, (col, ls) in enumerate([(GREEN, "-"), (ORANGE, "--")]):
+        ax.plot(t, -(b1[j] + W1[j, 0] * t) / W1[j, 1], color=col, lw=4.5, alpha=0.45, ls="-", label=f"ニューロン{j + 1}の $z^{{(1)}}_{j + 1} = 0$")
+    ax.plot([], [], color=NAVY, lw=1.8, label="決定境界（出力 $0.5$）")
+    _pts01(ax, X, y)
+    ax.set_xlim(-0.6, 1.6); ax.set_ylim(-0.6, 1.6); ax.set_aspect("equal"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$")
+    ax.set_title("入力の空間", fontsize=9.5); ax.legend(fontsize=7.2, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=2, frameon=False)
+    ax = axes[1]
+    Hd = A[1]
+    t = np.array([-1.25, 1.25]); yy = -(b2 + w2[0] * t) / w2[1]
+    ax.plot(t, yy, color=NAVY, lw=1.8, label="出力のニューロンの境界")
+    side = 1.3 if w2[1] > 0 else -1.3
+    ax.fill_between(t, yy, side, color=RED, alpha=0.10, lw=0)
+    _pts01(ax, Hd, y, labels=False)
+    ax.text(Hd[0, 0] + 0.1, Hd[0, 1] + 0.12, "$(0,0)$ と $(1,1)$\n（ほぼ重なる）", fontsize=8.5, ha="left")
+    ax.text(Hd[2, 0] - 0.05, Hd[2, 1] + 0.12, "$(0,1)$", fontsize=8.5, ha="right"); ax.text(Hd[3, 0] + 0.1, Hd[3, 1] - 0.02, "$(1,0)$", fontsize=8.5, ha="left", va="top")
+    ax.set_xlim(-1.25, 1.25); ax.set_ylim(-1.25, 1.25); ax.set_aspect("equal"); ax.set_xlabel("ニューロン1の出力 $a^{(1)}_1$"); ax.set_ylabel("ニューロン2の出力 $a^{(1)}_2$")
+    ax.set_title("中間層の出力の空間（学習された特徴）", fontsize=9.5); ax.legend(fontsize=7.2, loc="upper center", bbox_to_anchor=(0.5, -0.14), frameon=False)
+    save(fig, "ch11_hidden")
+
+
 if __name__ == "__main__":
     print("generating figures...")
     fig_fit(); fig_error_curve()
@@ -3754,3 +4619,5 @@ if __name__ == "__main__":
     fig_gen_disc(); fig_likelihood(); fig_naive_graph(); fig_spam_weights(); fig_loglik(); fig_smoothing(); fig_mle_map_bayes(); fig_gauss_nb(); fig_sigmoid()
     fig_noise_model(); fig_prior_post_1d(); fig_map_contour(); fig_priors(); fig_logistic_map(); fig_bayes_linreg(); fig_freq_bayes()
     fig_svm_boundaries(); fig_svm_distance(); fig_svm_toy(); fig_svm_wb_plane(); fig_lagrange_ineq(); fig_soft_margin(); fig_svm_losses(); fig_svm_scale(); fig_svm_stages(); fig_hard_limits(); fig_soft_1d(); fig_alpha_types(); fig_subgrad()
+    fig_dual_1d(); fig_dual_gap(); fig_dual_toy(); fig_feature_1d(); fig_feature_2d(); fig_xor(); fig_rbf_bumps(); fig_rbf_grid(); fig_cv_grid(); fig_krr()
+    fig_nn_xor_step(); fig_nn_xor_net(); fig_nn_activations(); fig_nn_diagram(); fig_nn_relu_xor(); fig_nn_relu_pieces(); fig_nn_compgraph(); fig_nn_bp_steps(); fig_nn_backprop(); fig_nn_train_xor(); fig_nn_init(); fig_nn_overfit(); fig_nn_hidden()
