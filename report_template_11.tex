@@ -1,0 +1,752 @@
+%=====================================================================
+% 機械学習 第11回 演習問題 提出用テンプレート
+%
+% 使い方
+%   1. 下の \学籍番号, \氏名, \提出日 を自分の情報に書き換える
+%      （\提出期限 は書き換えない）
+%   2. 各問題の「解答」枠の中に解答を書く（枠の外の問題文は変更しない）
+%   3. コンパイルして PDF を作成し、PDF を提出する
+%
+% コンパイル方法（ターミナル）
+%   uplatex report_template_11.tex && dvipdfmx report_template_11.dvi
+%
+% Overleaf を使う場合
+%   Menu > Compiler を "LaTeX" にし、プロジェクトに latexmkrc という名前の
+%   ファイルを作って次の3行を書く：
+%     $latex = 'uplatex';
+%     $dvipdf = 'dvipdfmx %O -o %D %S';
+%     $pdf_mode = 3;
+%
+% 提出期限：2026年12月7日（月）
+% ファイル名は  ML11_学籍番号.pdf  として提出すること（例：ML11_2312345.pdf）
+%=====================================================================
+\documentclass[a4paper,dvipdfmx]{jsarticle}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{ascmac}
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+\hypersetup{pdfborder={0 0 0}}
+
+%---- 提出期限（書き換えない）------------------------------------------
+\newcommand{\提出期限}{2026年12月7日（月）}
+%---- 自分の情報を書く -------------------------------------------------
+\newcommand{\学籍番号}{0000000}
+\newcommand{\氏名}{氏名を書く}
+\newcommand{\提出日}{2026年12月7日}
+%----------------------------------------------------------------------
+
+% 解答枠（枠の中に解答を書く）
+\newenvironment{answer}{\begin{itembox}[l]{解答}}{\end{itembox}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE 機械学習　第11回 演習問題}\\[2mm]
+  {\large 提出課題（ニューラルネットワーク基礎）}\\[4mm]
+  {\large\textbf{提出期限：\提出期限}}\\[6mm]
+  \begin{tabular}{ll}
+    学籍番号： & \学籍番号 \\
+    氏名：     & \氏名 \\
+    提出日：   & \提出日 \\
+  \end{tabular}
+\end{center}
+
+\vspace{4mm}
+\noindent
+\textbf{注意}
+\begin{itemize}
+  \item 解答は「解答」の枠内に書くこと。枠外の問題文は変更しないこと。
+  \item 計算問題は結果だけでなく途中の式も書くこと。
+    小数で答える場合は、問題文に指定がなければ有効数字3桁程度でよい。対数は自然対数（$\log = \ln$）である。
+  \item 「示せ」「導け」という問いでは、どの式・性質（連鎖律、活性化関数の定義、$\sigma'(z) = \sigma(z)(1 - \sigma(z))$ など）を使ったかを明記すること。
+  \item 「確かめよ」という問いには、実際に数値を代入して成り立つことを示すこと。
+  \item 「説明せよ」「述べよ」という問いには、計算結果だけでなく\textbf{日本語の説明}を書くこと。
+  \item 本章のラベルは $y \in \{0, 1\}$ である（第10回の $\pm 1$ ではない）。
+  \item 記号の約束：右肩のかっこ付きの数字は\textbf{層の番号}であり、べき乗ではない
+    （$\bm{W}^{(1)}$ は第1層の重み行列、$\bm{w}^{(2)}$ は第2層の重みベクトル）。
+    $z$ は活性化関数に通す\textbf{前}の値、$a$ は通した\textbf{後}の値である（$a = h(z)$）。
+    $\delta$（デルタ）は\textbf{誤差信号}で、損失 $L$ を $z$ で微分したものである。
+  \item ステップ関数（再掲1）は、$z = 0$ のとき $0$ を返す。問1、問2では、この境目の扱いに注意すること。
+  \item 問題文が参照するテキストの式・表・図は、問題文中か下の再掲に書いてある。
+  \item 数式の書き方は末尾の「LaTeX の書き方」を参照すること。
+\end{itemize}
+
+\vspace{2mm}
+\noindent
+\textbf{再掲1：ステップ関数と XOR のネットワーク}（問1、問2で使う）\\
+ステップ関数（テキスト式(11.2)）は
+$h(z) = \begin{cases} 1 & (z > 0) \\ 0 & (z \leq 0) \end{cases}$
+である。
+テキスト表11.2のネットワークは、3個のニューロン
+$a_1 = h(x_1 + x_2 - 0.5)$（OR）、$a_2 = h(x_1 + x_2 - 1.5)$（AND）、$\hat{y} = h(a_1 - a_2 - 0.5)$ からなり、XOR を計算する。
+\begin{center}
+  \footnotesize
+  \begin{tabular}{cc|c|cc|c|c|c}
+    \hline
+    $x_1$ & $x_2$ & $x_1 + x_2$ & $a_1$（OR） & $a_2$（AND） & $a_1 - a_2 - 0.5$ & 出力 $\hat{y}$ & 正解 $y$（XOR） \\
+    \hline\hline
+    $0$ & $0$ & $0$ & $0$ & $0$ & $-0.5$ & $0$ & $0$ \\
+    $0$ & $1$ & $1$ & $1$ & $0$ & $0.5$ & $1$ & $1$ \\
+    $1$ & $0$ & $1$ & $1$ & $0$ & $0.5$ & $1$ & $1$ \\
+    $1$ & $1$ & $2$ & $1$ & $1$ & $-0.5$ & $0$ & $0$ \\
+    \hline
+  \end{tabular}
+\end{center}
+
+\noindent
+\textbf{再掲2：第11.1.1項の方法}（問1(d)、問2(d)で使う）\\
+1個のニューロンで XOR を計算できたと仮定して、4件のデータそれぞれについて $w_1x_1 + w_2x_2 + b$ の符号の条件を書く。
+$y = 0$ の2件の条件を足した式と、$y = 1$ の2件の条件を足した式が矛盾することから、そのような $(w_1, w_2, b)$ は存在しないと結論する。
+
+\noindent
+\textbf{再掲3：パーセプトロンの学習規則}（テキスト式(11.6)。問2で使う）\\
+予測を $\hat{y} = h(z)$、$z = \bm{w}^\top\bm{x} + b$（$h$ はステップ関数）とし、データを1件ずつ見て
+$\bm{w} \leftarrow \bm{w} + \eta\,(y - \hat{y})\,\bm{x}$、$b \leftarrow b + \eta\,(y - \hat{y})$ と更新する。
+
+\noindent
+\textbf{再掲4：2層のネットワークと誤差逆伝播法}（問3、問4、問8、問9で使う）\\
+入力 $\bm{x} \in \mathbb{R}^d$、中間層のニューロンが $n_1$ 個、出力が1個のネットワークの順伝播は
+\begin{equation*}
+  \bm{z}^{(1)} = \bm{W}^{(1)}\bm{x} + \bm{b}^{(1)}, \qquad
+  \bm{a}^{(1)} = h\bigl( \bm{z}^{(1)} \bigr), \qquad
+  z^{(2)} = \bm{w}^{(2)\top}\bm{a}^{(1)} + b^{(2)}, \qquad
+  \hat{y} = h_{\mathrm{out}}\bigl( z^{(2)} \bigr)
+\end{equation*}
+である（$\bm{W}^{(1)} \in \mathbb{R}^{n_1 \times d}$、$\bm{b}^{(1)}, \bm{w}^{(2)} \in \mathbb{R}^{n_1}$、$b^{(2)} \in \mathbb{R}$。$h$ は各成分に適用する）。
+出力が恒等関数で二乗損失 $L = \frac{1}{2}(\hat{y} - y)^2$ の場合（および、出力がシグモイドで交差エントロピー損失の場合）、逆伝播は次の順に計算する（テキスト式(11.30)〜(11.33)）。
+\begin{align*}
+  &\text{出力層の誤差信号：} & \delta^{(2)} &= \hat{y} - y \\
+  &\text{出力層の勾配：} & \frac{\partial L}{\partial \bm{w}^{(2)}} &= \delta^{(2)}\,\bm{a}^{(1)}, \qquad \frac{\partial L}{\partial b^{(2)}} = \delta^{(2)} \\
+  &\text{中間層の誤差信号：} & \bm{\delta}^{(1)} &= \bigl( \delta^{(2)}\,\bm{w}^{(2)} \bigr) \odot h'\bigl( \bm{z}^{(1)} \bigr) \\
+  &\text{中間層の勾配：} & \frac{\partial L}{\partial \bm{W}^{(1)}} &= \bm{\delta}^{(1)}\bm{x}^\top, \qquad \frac{\partial L}{\partial \bm{b}^{(1)}} = \bm{\delta}^{(1)}
+\end{align*}
+$\odot$ は成分ごとの積である。中間層の誤差信号を成分で書くと $\delta^{(1)}_j = \delta^{(2)}\,w^{(2)}_j\,h'(z^{(1)}_j)$（式(11.28)）となる。
+$\bm{\delta}^{(1)}\bm{x}^\top$ は縦ベクトルと横ベクトルの積で、第 $(j, k)$ 成分が $\delta^{(1)}_j x_k$ の行列になる。
+ReLU の微分は、$z > 0$ で $h'(z) = 1$、$z \leq 0$ で $h'(z) = 0$ とする。
+
+\noindent
+\textbf{再掲5：活性化関数}（問5、問7、問9で使う）\\
+シグモイド関数 $\sigma(z) = \dfrac{1}{1 + e^{-z}}$、微分は $\sigma'(z) = \sigma(z)\,(1 - \sigma(z))$。\quad
+$\tanh(z) = \dfrac{e^z - e^{-z}}{e^z + e^{-z}}$、微分は $\tanh'(z) = 1 - \tanh^2(z)$。\quad
+ReLU：$h(z) = \max(0, z)$。
+
+\noindent
+\textbf{再掲6：重みの初期値}（問9で使う）\\
+1つのニューロンが $n$ 個の入力を受け取り $z = \sum_{k=1}^n w_k x_k$ を計算する。重みを平均 $0$、分散 $v$ の乱数で選び、入力の二乗の平均を $q$ とすると、
+$\mathrm{Var}[z] = n\,v\,q$（テキスト式(11.38)）である。$z$ の広がりは入力の広がり $q$ の $nv$ 倍になる。
+LeCun の初期化は分散 $v = 1/n$、He の初期化は分散 $v = 2/n$ である（標準偏差は分散の平方根）。
+
+\noindent
+\textbf{再掲7：テキスト図11.16の結果}（問10(c)(d)で使う）\\
+ノイズの多い2クラスのデータ（訓練データは各クラス40件、テストデータは2000件）に、中間層のニューロンの数を変えた2層のネットワークを学習させたときの正解率。
+\begin{center}
+  \footnotesize
+  \begin{tabular}{c|l|c|c|l}
+    \hline
+    図の番号 & ネットワーク & 訓練データの正解率 & テストデータの正解率 & 決定境界の形 \\
+    \hline\hline
+    1枚目 & 中間層1個 & $85\%$ & $85.4\%$ & 直線 \\
+    2枚目 & 中間層4個 & $94\%$ & $84.8\%$ & 曲線 \\
+    3枚目 & 中間層100個 & $100\%$ & $81.7\%$ & データを1件ずつ囲むように細かく曲がる \\
+    4枚目 & 中間層100個＋重み減衰 & $89\%$ & $89.1\%$ & 滑らかな曲線 \\
+    \hline
+  \end{tabular}
+\end{center}
+
+\newpage
+\section*{問題}
+
+\begin{enumerate}
+
+%=====================================================================
+  \item \textbf{ニューロンによる論理演算}\quad
+    活性化関数をステップ関数（テキスト式(11.2)、再掲1）とする。入力 $x_1, x_2$ は $0$ または $1$ である。
+    \begin{enumerate}
+      \item ニューロン $a = h(x_1 + x_2 - 0.5)$ が論理和（OR）を計算することを、4通りの入力について表を作って確かめよ
+      \item 入力が1つのニューロン $a = h(-x + 0.5)$ が否定（NOT：$0$ を $1$ に、$1$ を $0$ に）を計算することを確かめよ
+      \item 「$x_1$ と $x_2$ が等しいとき $1$、異なるとき $0$」を出力するネットワーク（XOR の否定）を、テキスト表11.2（再掲1）のネットワークの出力のニューロンだけを変更して作れ。4通りの入力について確かめること
+      \item 1個のニューロンでは (c) の関数を実現できないことを、第11.1.1項と同じ方法（再掲2）で示せ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item （$z > 0$ なら $a = 1$、$z \leq 0$ なら $a = 0$。）
+          \begin{center}
+            \begin{tabular}{cc|c|c|c}
+              \hline
+              $x_1$ & $x_2$ & $z = x_1 + x_2 - 0.5$ & $a = h(z)$ & OR の値 \\
+              \hline\hline
+              $0$ & $0$ & \phantom{XXXXXX} & \phantom{XX} & \phantom{XX} \\
+              $0$ & $1$ & \phantom{XXXXXX} & \phantom{XX} & \phantom{XX} \\
+              $1$ & $0$ & \phantom{XXXXXX} & \phantom{XX} & \phantom{XX} \\
+              $1$ & $1$ & \phantom{XXXXXX} & \phantom{XX} & \phantom{XX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item $x = 0$：$z = $ \phantom{XXXXXXXX}、$a = $ \phantom{XX}\qquad $x = 1$：$z = $ \phantom{XXXXXXXX}、$a = $ \phantom{XX}
+          \vspace{4mm}
+        \item 変更後の出力のニューロン：$\hat{y} = h\bigl($ \phantom{XXXXXXXXXXXXXXXX} $\bigr)$
+          \begin{center}
+            \begin{tabular}{cc|cc|c|c|c}
+              \hline
+              $x_1$ & $x_2$ & $a_1$（OR） & $a_2$（AND） & 出力のニューロンの $z$ & 出力 $\hat{y}$ & 目標の値 \\
+              \hline\hline
+              $0$ & $0$ & $0$ & $0$ & \phantom{XXXXXX} & \phantom{XX} & $1$ \\
+              $0$ & $1$ & $1$ & $0$ & \phantom{XXXXXX} & \phantom{XX} & $0$ \\
+              $1$ & $0$ & $1$ & $0$ & \phantom{XXXXXX} & \phantom{XX} & $0$ \\
+              $1$ & $1$ & $1$ & $1$ & \phantom{XXXXXX} & \phantom{XX} & $1$ \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item 1個のニューロン $a = h(w_1x_1 + w_2x_2 + b)$ で実現できたと仮定する。
+          出力が $1$ になるのは $z > 0$、$0$ になるのは $z \leq 0$ のときなので、4件の条件は
+          \vspace{2mm}
+
+          $(0, 0)$：\phantom{XXXXXXXXXXXX}、\quad $(1, 1)$：\phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          $(0, 1)$：\phantom{XXXXXXXXXXXX}、\quad $(1, 0)$：\phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          前の2つを足すと：\phantom{XXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          後の2つを足すと：\phantom{XXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          結論：
+          \vspace{14mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{パーセプトロンの学習規則}\quad
+    AND のデータ（$(1,1)$ のみ $y = 1$）に、学習規則（テキスト式(11.6)、再掲3）を $\eta = 1$、初期値 $\bm{w} = (0, 0)^\top$、$b = 0$ で適用する。
+    \begin{enumerate}
+      \item 本文では、$(1,1)$、$(0,0)$ の順にデータを見て、$\bm{w} = (1, 1)^\top$、$b = 0$ になった。続けて $\bm{x} = (0, 1)^\top$（$y = 0$）を見たときの $z$、$\hat{y}$、更新後の $\bm{w}$ と $b$ を求めよ
+      \item 最終的に得られる $\bm{w} = (2, 1)^\top$、$b = -2$ が、4件すべてを正しく分類することを確かめよ
+      \item 予測が正しいデータでは、規則（式(11.6)）によってパラメータが変わらないことを説明せよ
+      \item XOR のデータに同じ規則を適用すると、いつまでも更新が止まらない。その理由を、第11.1.1項の結果を使って説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $z = \bm{w}^\top\bm{x} + b = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}、\quad $\hat{y} = h(z) = $ \phantom{XX}、\quad $y - \hat{y} = $ \phantom{XX}
+          \vspace{2mm}
+
+          $\bm{w} \leftarrow \begin{pmatrix} 1 \\ 1 \end{pmatrix} + (\phantom{XX})\begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix} = \begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix}$、\qquad
+          $b \leftarrow$ \phantom{XXXXXXXX} $= $ \phantom{XX}
+          \vspace{4mm}
+        \item （$z = 0$ のときは $\hat{y} = 0$ である。）
+          \begin{center}
+            \begin{tabular}{cc|c|c|c}
+              \hline
+              $x_1$ & $x_2$ & $z = 2x_1 + x_2 - 2$ & $\hat{y} = h(z)$ & 正解 $y$ \\
+              \hline\hline
+              $0$ & $0$ & \phantom{XXXXXX} & \phantom{XX} & $0$ \\
+              $0$ & $1$ & \phantom{XXXXXX} & \phantom{XX} & $0$ \\
+              $1$ & $0$ & \phantom{XXXXXX} & \phantom{XX} & $0$ \\
+              $1$ & $1$ & \phantom{XXXXXX} & \phantom{XX} & $1$ \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item
+          \vspace{18mm}
+        \item
+          \vspace{30mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{線形変換の合成とパラメータの数}
+    \begin{enumerate}
+      \item 活性化関数を使わない2層のネットワーク（$h(z) = z$、$h_{\mathrm{out}}(z) = z$）で、
+        $\bm{W}^{(1)} = \begin{pmatrix} 1 & 2 \\ 0 & 1 \end{pmatrix}$、$\bm{b}^{(1)} = \begin{pmatrix} 1 \\ 0 \end{pmatrix}$、$\bm{w}^{(2)} = \begin{pmatrix} 1 \\ -1 \end{pmatrix}$、$b^{(2)} = 2$ とする。
+        テキスト式(11.11)
+        $\bm{W}^{(2)}\bigl( \bm{W}^{(1)}\bm{x} + \bm{b}^{(1)} \bigr) + \bm{b}^{(2)} = \bm{W}'\bm{x} + \bm{b}'$、
+        $\bm{W}' = \bm{W}^{(2)}\bm{W}^{(1)}$、$\bm{b}' = \bm{W}^{(2)}\bm{b}^{(1)} + \bm{b}^{(2)}$
+        を使って、出力を $\hat{y} = \bm{w}'^\top\bm{x} + b'$ の形に書き、$\bm{w}'$ と $b'$ を求めよ
+        （出力が1個なので、$\bm{W}^{(2)}$ は横ベクトル $\bm{w}^{(2)\top}$、$\bm{W}'$ は横ベクトル $\bm{w}'^\top$ である）
+      \item (a) の結果を、$\bm{x} = (1, 1)^\top$ を2層のネットワークに順に通した値と比べて確かめよ
+      \item 入力2次元、中間層3個、出力1個のネットワークのパラメータの数を求めよ
+      \item 入力784次元、中間層が256個と128個の2つ、出力10個の3層のネットワークのパラメータの数を求めよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\bm{w}'^\top = \bm{w}^{(2)\top}\bm{W}^{(1)} = \begin{pmatrix} 1 & -1 \end{pmatrix}\begin{pmatrix} 1 & 2 \\ 0 & 1 \end{pmatrix}$
+          \vspace{2mm}
+
+          \phantom{$\bm{w}'^\top$} $= \begin{pmatrix} \phantom{XXXXXXXXXXXX} & \phantom{XXXXXXXXXXXX} \end{pmatrix} = \begin{pmatrix} \phantom{XX} & \phantom{XX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $b' = \bm{w}^{(2)\top}\bm{b}^{(1)} + b^{(2)} = $ \phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          したがって $\hat{y} = $ \phantom{XXXXXXXXXXXXXXXX}
+          \vspace{4mm}
+        \item 2層を順に通す：
+          $\bm{z}^{(1)} = \begin{pmatrix} 1 & 2 \\ 0 & 1 \end{pmatrix}\begin{pmatrix} 1 \\ 1 \end{pmatrix} + \begin{pmatrix} 1 \\ 0 \end{pmatrix} = \begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix}$
+          \vspace{2mm}
+
+          \phantom{2層を順に通す：}$\hat{y} = \bm{w}^{(2)\top}\bm{z}^{(1)} + b^{(2)} = $ \phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          (a) の式：$\hat{y} = $ \phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{4mm}
+        \item （1つの層のパラメータは、重みが「出力の数 $\times$ 入力の数」個、バイアスが「出力の数」個である。）
+          \vspace{2mm}
+
+          第1層：\phantom{XXXXXXXXXX} $= $ \phantom{XX} 個、\quad 第2層：\phantom{XXXXXXXXXX} $= $ \phantom{XX} 個
+          \vspace{2mm}
+
+          合計 \phantom{XXXXXXXX} $= $ \phantom{XX} 個
+          \vspace{4mm}
+        \item 第1層：\phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XXXXXXXX} 個
+          \vspace{2mm}
+
+          第2層：\phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XXXXXXXX} 個
+          \vspace{2mm}
+
+          第3層：\phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XXXXXXXX} 個、\qquad 合計 \phantom{XXXXXXXX} 個
+          \vspace{4mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{順伝播}\quad
+    ReLU のネットワーク（テキスト式(11.12)）を考える。中間層の活性化関数は ReLU、出力層は恒等関数で、パラメータは
+    \begin{equation*}
+      \bm{W}^{(1)} = \begin{pmatrix} 1 & 1 \\ 1 & 1 \end{pmatrix}, \quad
+      \bm{b}^{(1)} = \begin{pmatrix} 0 \\ -1 \end{pmatrix}, \quad
+      \bm{w}^{(2)} = \begin{pmatrix} 1 \\ -2 \end{pmatrix}, \quad
+      b^{(2)} = 0
+    \end{equation*}
+    である。
+    \begin{enumerate}
+      \item 入力 $\bm{x} = (0.5, 0.5)^\top$ と $\bm{x} = (2, 1)^\top$ に対する $\bm{z}^{(1)}$、$\bm{a}^{(1)}$、$\hat{y}$ を求めよ
+      \item $s = x_1 + x_2$ として、出力 $\hat{y}$ を $s \leq 0$、$0 < s \leq 1$、$s > 1$ の3つの場合に分けて $s$ の式で書け
+      \item 出力が $0.5$ を超える入力の範囲を、$x_1$ と $x_2$ の不等式で書け
+      \item ReLU を恒等関数に取り替えると出力は $\hat{y} = 2 - s$ になることを示し、このとき XOR の4件のうち、出力が正解と一致しないデータを挙げよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item （$\bm{z}^{(1)} = \bm{W}^{(1)}\bm{x} + \bm{b}^{(1)}$、$\bm{a}^{(1)} = \max(0, \bm{z}^{(1)})$、$\hat{y} = \bm{w}^{(2)\top}\bm{a}^{(1)} + b^{(2)}$。）
+          \begin{center}
+            \begin{tabular}{c|c|c|c}
+              \hline
+              入力 $\bm{x}^\top$ & $\bm{z}^{(1)\top}$ & $\bm{a}^{(1)\top}$ & $\hat{y}$（途中の式も書く） \\
+              \hline\hline
+              $(0.5, 0.5)$ & $($\phantom{XX}$,$ \phantom{XX}$)$ & $($\phantom{XX}$,$ \phantom{XX}$)$ & \phantom{XXXXXXXXXXXXXXXX} \\
+              $(2, 1)$ & $($\phantom{XX}$,$ \phantom{XX}$)$ & $($\phantom{XX}$,$ \phantom{XX}$)$ & \phantom{XXXXXXXXXXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item $a^{(1)}_1 = \max(0, s)$、$a^{(1)}_2 = \max(0, s - 1)$、$\hat{y} = a^{(1)}_1 - 2a^{(1)}_2$ である。
+          \begin{center}
+            \begin{tabular}{c|c|c|c}
+              \hline
+              場合 & $a^{(1)}_1$ & $a^{(1)}_2$ & $\hat{y}$ \\
+              \hline\hline
+              $s \leq 0$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              $0 < s \leq 1$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              $s > 1$ & \phantom{XXXX} & \phantom{XXXX} & \phantom{XXXXXXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item （(b) の3つの場合のそれぞれで $\hat{y} > 0.5$ を解く。）
+          \vspace{16mm}
+
+          答え：\phantom{XXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+        \item ReLU を恒等関数にすると $a^{(1)}_1 = $ \phantom{XXXX}、$a^{(1)}_2 = $ \phantom{XXXX} なので
+          \vspace{2mm}
+
+          $\hat{y} = $ \phantom{XXXXXXXXXXXXXXXXXXXX} $= 2 - s$
+          \begin{center}
+            \begin{tabular}{cc|c|c|c|c}
+              \hline
+              $x_1$ & $x_2$ & $s$ & $\hat{y} = 2 - s$ & 正解 $y$ & 一致するか \\
+              \hline\hline
+              $0$ & $0$ & \phantom{XX} & \phantom{XX} & $0$ & \phantom{XXXX} \\
+              $0$ & $1$ & \phantom{XX} & \phantom{XX} & $1$ & \phantom{XXXX} \\
+              $1$ & $0$ & \phantom{XX} & \phantom{XX} & $1$ & \phantom{XXXX} \\
+              $1$ & $1$ & \phantom{XX} & \phantom{XX} & $0$ & \phantom{XXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+          一致しないデータ：\phantom{XXXXXXXXXXXX}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{活性化関数}
+    \begin{enumerate}
+      \item $\sigma(0)$、$\sigma'(0)$、$\sigma(2)$、$\sigma'(2)$ を求めよ（$e^{-2} \approx 0.1353$、小数第3位まで）
+      \item $\tanh(z) = 2\sigma(2z) - 1$ を示せ
+      \item (b) を微分して、$\tanh'(z) = 4\sigma'(2z)$ を示せ。これより $\tanh'(0)$ を求めよ
+      \item $z = 4$ のときのシグモイドの微分は約 $0.018$ である。このニューロンに誤差信号が伝わりにくい理由を、テキスト式(11.28) $\delta^{(1)}_j = \delta^{(2)}\,w^{(2)}_j\,h'(z^{(1)}_j)$ を使って説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\sigma(0) = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}、\qquad $\sigma'(0) = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          $\sigma(2) = $ \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXX}、\qquad $\sigma'(2) = $ \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXX}
+          \vspace{4mm}
+        \item （右辺を計算して、$\tanh$ の定義（再掲5）と同じ形になることを示す。）
+          \begin{align*}
+            2\sigma(2z) - 1 &= \phantom{XXXXXXXXXXXXXXXXXXXX} \\
+            &= \phantom{XXXXXXXXXXXXXXXXXXXX} \\
+            &= \phantom{XXXXXXXXXXXXXXXXXXXX} = \tanh(z)
+          \end{align*}
+        \item （$u = 2z$ とおいて連鎖律を使う。）
+          \vspace{2mm}
+
+          $\tanh'(z) = \dfrac{d}{dz}\bigl[ 2\sigma(2z) - 1 \bigr] = $ \phantom{XXXXXXXXXXXXXXXXXXXX} $= 4\sigma'(2z)$
+          \vspace{2mm}
+
+          $\tanh'(0) = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{4mm}
+        \item
+          \vspace{28mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{連鎖律}
+    \begin{enumerate}
+      \item $y = (2x - 1)^3$ を $u = 2x - 1$、$y = u^3$ の合成とみて $\dfrac{dy}{dx}$ を求め、$x = 1$ での値を計算せよ
+      \item $y = \sigma(3x)$ の $x = 0$ での微分を求めよ
+      \item $u_1 = 2x$、$u_2 = x^2$、$y = u_1 + u_1u_2$ とする。テキスト式(11.21)
+        $\dfrac{dy}{dx} = \dfrac{\partial y}{\partial u_1}\dfrac{du_1}{dx} + \dfrac{\partial y}{\partial u_2}\dfrac{du_2}{dx}$
+        を使って $\dfrac{dy}{dx}$ を求め、$y$ を $x$ の式に直してから微分した結果と一致することを確かめよ
+      \item $y = f(g(x))$ で、$g'(x) = 0.1$、$f'(g(x)) = 0.1$ であるとする。$x$ を $1$ だけ動かすと、$y$ はおよそどれだけ動くか。同じ倍率の関数を10段重ねた場合はどうか。この結果と勾配消失の関係を述べよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\dfrac{dy}{du} = $ \phantom{XXXXXX}、\quad $\dfrac{du}{dx} = $ \phantom{XXXX} \quad より \quad
+          $\dfrac{dy}{dx} = \dfrac{dy}{du}\cdot\dfrac{du}{dx} = $ \phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          $x = 1$ での値：\phantom{XXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{4mm}
+        \item $u = 3x$ とおくと $\dfrac{dy}{dx} = $ \phantom{XXXXXXXXXXXX}
+          \vspace{2mm}
+
+          $x = 0$ での値：\phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{4mm}
+        \item $\dfrac{\partial y}{\partial u_1} = $ \phantom{XXXXXX}、\quad $\dfrac{\partial y}{\partial u_2} = $ \phantom{XXXXXX}、\quad
+          $\dfrac{du_1}{dx} = $ \phantom{XXXX}、\quad $\dfrac{du_2}{dx} = $ \phantom{XXXX}
+          \vspace{2mm}
+
+          $\dfrac{dy}{dx} = $ \phantom{XXXXXXXXXXXXXXXXXXXXXXXX} $= $ \phantom{XXXXXXXXXXXX}（$x$ の式に直す）
+          \vspace{2mm}
+
+          直接の計算：$y = $ \phantom{XXXXXXXXXXXX}（$x$ の式）\quad より \quad $\dfrac{dy}{dx} = $ \phantom{XXXXXXXXXXXX}
+          \vspace{4mm}
+        \item 2段：\phantom{XXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          10段：\phantom{XXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          勾配消失との関係：
+          \vspace{24mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{計算グラフと損失関数}\quad
+    シグモイドのニューロン1個 $a = \sigma(wx + b)$ に、$x = 1$、$w = 2$、$b = -1$ を与える。正解は $y = 0$ とする。$\sigma(1) \approx 0.731$ を使ってよい。
+    \begin{enumerate}
+      \item 順方向の計算で $z$ と $a$ を求めよ。このニューロンは、正解に対してどのような予測をしているか
+      \item 損失を二乗損失 $L = \frac{1}{2}(a - y)^2$ とする。$\dfrac{\partial L}{\partial a}$、$\dfrac{\partial L}{\partial z}$、$\dfrac{\partial L}{\partial w}$ を、計算グラフを逆方向にたどって求めよ
+      \item 損失を交差エントロピー $L = -\log(1 - a)$（$y = 0$ の場合）とする。$\dfrac{\partial L}{\partial z} = a - y$ となることを確かめ、$\dfrac{\partial L}{\partial w}$ を求めよ
+      \item (b) と (c) の $\dfrac{\partial L}{\partial w}$ の大きさを比べよ。出力がシグモイドのとき、二乗損失より交差エントロピーの方が学習が進みやすい理由を、$\sigma'(z)$ の因子に注目して説明せよ
+    \end{enumerate}
+    \begin{answer}
+      （計算グラフは $w, x, b \to z = wx + b \to a = \sigma(z) \to L$ である。逆方向には、$L$ から順に微分を掛けていく。）
+      \begin{enumerate}
+        \item $z = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XX}、\quad $a = \sigma(z) \approx$ \phantom{XXXX}
+          \vspace{2mm}
+
+          予測の内容：
+          \vspace{12mm}
+        \item $\dfrac{\partial L}{\partial a} = $ \phantom{XXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          $\dfrac{\partial L}{\partial z} = \dfrac{\partial L}{\partial a}\cdot\dfrac{da}{dz} = $ \phantom{XXXXXXXXXXXXXXXXXXXX} $\approx$ \phantom{XXXX}
+          \vspace{2mm}
+
+          $\dfrac{\partial L}{\partial w} = \dfrac{\partial L}{\partial z}\cdot\dfrac{\partial z}{\partial w} = $ \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXX}
+          \vspace{4mm}
+        \item $\dfrac{\partial L}{\partial a} = $ \phantom{XXXXXXXX}
+          \vspace{2mm}
+
+          $\dfrac{\partial L}{\partial z} = \dfrac{\partial L}{\partial a}\cdot\dfrac{da}{dz} = $ \phantom{XXXXXXXXXXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          $a - y = $ \phantom{XXXXXXXX} と一致するか：\phantom{XXXXXXXX}
+          \vspace{2mm}
+
+          $\dfrac{\partial L}{\partial w} = $ \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXX}
+          \vspace{4mm}
+        \item 大きさの比較：\phantom{XXXXXXXXXXXXXXXXXXXX}
+          \vspace{2mm}
+
+          理由：
+          \vspace{30mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{誤差逆伝播法}\quad
+    入力2次元、中間層2個（ReLU）、出力1個（恒等関数）、二乗損失 $L = \frac{1}{2}(\hat{y} - y)^2$ のネットワークで
+    \begin{equation*}
+      \bm{W}^{(1)} = \begin{pmatrix} 1 & -1 \\ 0.5 & 0.5 \end{pmatrix}, \quad
+      \bm{b}^{(1)} = \begin{pmatrix} 0 \\ -1 \end{pmatrix}, \quad
+      \bm{w}^{(2)} = \begin{pmatrix} 2 \\ 1 \end{pmatrix}, \quad
+      b^{(2)} = 0, \qquad
+      \bm{x} = \begin{pmatrix} 2 \\ 1 \end{pmatrix}, \quad y = 3
+    \end{equation*}
+    とする。
+    \begin{enumerate}
+      \item 順伝播で $\bm{z}^{(1)}$、$\bm{a}^{(1)}$、$\hat{y}$、$L$ を求めよ
+      \item 逆伝播で $\delta^{(2)}$、$\dfrac{\partial L}{\partial \bm{w}^{(2)}}$、$\bm{\delta}^{(1)}$、$\dfrac{\partial L}{\partial \bm{W}^{(1)}}$ を求めよ
+      \item $w^{(2)}_1$ を $2$ から $2.01$ に増やして順伝播をやり直し、数値微分（テキスト式(11.24)）
+        $\dfrac{\partial L}{\partial w} \approx \dfrac{L(w + \varepsilon) - L(w)}{\varepsilon}$
+        の値が (b) の $\dfrac{\partial L}{\partial w^{(2)}_1}$ とほぼ一致することを確かめよ
+      \item 学習率 $\eta = 0.1$ ですべてのパラメータ（バイアスを含む）を1回更新すると、予測は $\hat{y} = 4.15$、損失は $L \approx 0.66$ となり、更新前より損失が\textbf{増える}。
+        更新後の $\bm{w}^{(2)}$ と $\bm{W}^{(1)}$ を求めたうえで、損失が増えた理由を、第5.2.6項の学習率の役割と関連づけて説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\bm{z}^{(1)} = \bm{W}^{(1)}\bm{x} + \bm{b}^{(1)} = \begin{pmatrix} \phantom{XXXXXXXXXXXX} \\ \phantom{XXXXXXXXXXXX} \end{pmatrix} = \begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix}$、\quad
+          $\bm{a}^{(1)} = \begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $\hat{y} = \bm{w}^{(2)\top}\bm{a}^{(1)} + b^{(2)} = $ \phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          $L = \frac{1}{2}(\hat{y} - y)^2 = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{4mm}
+        \item $\delta^{(2)} = \hat{y} - y = $ \phantom{XXXXXXXX} $= $ \phantom{XX}
+          \vspace{2mm}
+
+          $\dfrac{\partial L}{\partial \bm{w}^{(2)}} = \delta^{(2)}\,\bm{a}^{(1)} = $ \phantom{XXXX}$\begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix} = \begin{pmatrix} \phantom{XXXX} \\ \phantom{XXXX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $h'(\bm{z}^{(1)}) = \begin{pmatrix} \phantom{XX} \\ \phantom{XX} \end{pmatrix}$ なので
+          \vspace{2mm}
+
+          $\bm{\delta}^{(1)} = \bigl( \delta^{(2)}\,\bm{w}^{(2)} \bigr) \odot h'\bigl( \bm{z}^{(1)} \bigr)
+          = \begin{pmatrix} \phantom{XXXXXXXXXX} \\ \phantom{XXXXXXXXXX} \end{pmatrix} = \begin{pmatrix} \phantom{XXXX} \\ \phantom{XXXX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $\dfrac{\partial L}{\partial \bm{W}^{(1)}} = \bm{\delta}^{(1)}\bm{x}^\top
+          = \begin{pmatrix} \phantom{XXXX} \\ \phantom{XXXX} \end{pmatrix}\begin{pmatrix} 2 & 1 \end{pmatrix}
+          = \begin{pmatrix} \phantom{XXXX} & \phantom{XXXX} \\ \phantom{XXXX} & \phantom{XXXX} \end{pmatrix}$
+          \vspace{4mm}
+        \item $w^{(2)}_1 = 2.01$ のとき：$\hat{y} = $ \phantom{XXXXXXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          \phantom{$w^{(2)}_1 = 2.01$ のとき：}$L = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXXXXXX}
+          \vspace{2mm}
+
+          数値微分：$\dfrac{\phantom{XXXXXXXXXXXXXXXX}}{0.01} = $ \phantom{XXXXXX}、\qquad (b) の値：\phantom{XXXX}
+          \vspace{4mm}
+        \item （更新は「パラメータ $\leftarrow$ パラメータ $- \eta \times$ 勾配」。）
+          \vspace{2mm}
+
+          $\bm{w}^{(2)} \leftarrow \begin{pmatrix} 2 \\ 1 \end{pmatrix} - 0.1\begin{pmatrix} \phantom{XXXX} \\ \phantom{XXXX} \end{pmatrix} = \begin{pmatrix} \phantom{XXXX} \\ \phantom{XXXX} \end{pmatrix}$
+          \vspace{2mm}
+
+          $\bm{W}^{(1)} \leftarrow \begin{pmatrix} 1 & -1 \\ 0.5 & 0.5 \end{pmatrix} - 0.1\begin{pmatrix} \phantom{XXXX} & \phantom{XXXX} \\ \phantom{XXXX} & \phantom{XXXX} \end{pmatrix}
+          = \begin{pmatrix} \phantom{XXXX} & \phantom{XXXX} \\ \phantom{XXXX} & \phantom{XXXX} \end{pmatrix}$
+          \vspace{2mm}
+
+          損失が増えた理由：
+          \vspace{34mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{初期値と勾配消失}
+    \begin{enumerate}
+      \item 2層のネットワークで、すべての重みとバイアスを $0$ で初期化する。中間層の活性化関数が $\tanh$ のとき、最初の逆伝播で $\bm{\delta}^{(1)} = \bm{0}$ となることを、テキスト式(11.32)
+        $\bm{\delta}^{(1)} = \bigl( \delta^{(2)}\,\bm{w}^{(2)} \bigr) \odot h'\bigl( \bm{z}^{(1)} \bigr)$ から示せ。
+        このとき、最初の更新で変化するパラメータはどれか
+      \item 入力の数が $n = 100$ の層と $n = 784$ の層について、LeCun の初期化と He の初期化の標準偏差をそれぞれ求めよ
+      \item テキスト式(11.38) $\mathrm{Var}[z] = n\,v\,q$ で、$n = 100$、重みの標準偏差を $0.05$ とする。$nv$ を求め、信号の分散が層を通るたびに何倍になるかを答えよ。5層通ると何倍になるか
+      \item シグモイド関数を使った5層のネットワークで、誤差信号が各層で最大でも $0.25$ 倍にしかならないとする。出力層から5層戻ったときの誤差信号は、最大で何倍になるか。ReLU ではなぜこの問題が軽くなるかを説明せよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $\bm{\delta}^{(1)} = \bm{0}$ となること：
+          \vspace{18mm}
+
+          4種類のパラメータの勾配（再掲4の式に、初期値での値を代入する）：
+          \begin{center}
+            \begin{tabular}{c|c|c}
+              \hline
+              パラメータ & 勾配 & 最初の更新で変化するか \\
+              \hline\hline
+              $\bm{w}^{(2)}$ & $\delta^{(2)}\,\bm{a}^{(1)} = $ \phantom{XXXXXXXX} & \phantom{XXXXXXXX} \\
+              $b^{(2)}$ & $\delta^{(2)} = $ \phantom{XXXXXXXX} & \phantom{XXXXXXXX} \\
+              $\bm{W}^{(1)}$ & $\bm{\delta}^{(1)}\bm{x}^\top = $ \phantom{XXXXXXXX} & \phantom{XXXXXXXX} \\
+              $\bm{b}^{(1)}$ & $\bm{\delta}^{(1)} = $ \phantom{XXXXXXXX} & \phantom{XXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item （標準偏差は分散の平方根である。）
+          \begin{center}
+            \begin{tabular}{c|c|c}
+              \hline
+              入力の数 & LeCun：標準偏差 $1/\sqrt{n}$ & He：標準偏差 $\sqrt{2/n}$ \\
+              \hline\hline
+              $n = 100$ & \phantom{XXXXXXXXXXXX} & \phantom{XXXXXXXXXXXX} \\
+              $n = 784$ & \phantom{XXXXXXXXXXXX} & \phantom{XXXXXXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+        \item 分散 $v = $ \phantom{XXXXXX} $= $ \phantom{XXXXXX}、\quad $nv = $ \phantom{XXXXXXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          1層ごとに \phantom{XXXX} 倍、\quad 5層で \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXXXX} 倍
+          \vspace{4mm}
+        \item 5層戻ったとき：\phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXXXX} 倍
+          \vspace{2mm}
+
+          ReLU で軽くなる理由：
+          \vspace{24mm}
+      \end{enumerate}
+    \end{answer}
+
+%=====================================================================
+  \item \textbf{出力層と過学習}
+    \begin{enumerate}
+      \item 3クラスの分類で、出力層の値が $\bm{z} = (1, 1, 0)^\top$ であった。ソフトマックス関数 $\hat{y}_k = \dfrac{e^{z_k}}{\sum_{m=1}^K e^{z_m}}$ による確率 $\hat{\bm{y}}$ を求めよ（$e \approx 2.718$）
+      \item (a) で正解が第3クラスのとき、交差エントロピー損失 $-\log\hat{y}_3$ を求めよ
+      \item テキスト図11.16（再掲7）の4つの結果を、訓練データの正解率とテストデータの正解率の差に注目して、未学習、過学習、適切のいずれにあたるか分類せよ
+      \item テキスト図11.16の3枚目（中間層100個）のネットワークの過学習を抑える方法を、重み減衰のほかに2つ挙げ、それぞれが第6回のどの考え方に対応するかを述べよ
+    \end{enumerate}
+    \begin{answer}
+      \begin{enumerate}
+        \item $e^{z_1} = $ \phantom{XXXXXX}、\quad $e^{z_2} = $ \phantom{XXXXXX}、\quad $e^{z_3} = $ \phantom{XXXX}、\quad 合計 \phantom{XXXXXXXX} $= $ \phantom{XXXX}
+          \vspace{2mm}
+
+          $\hat{\bm{y}} \approx \bigl($ \phantom{XXXXXX}$,$ \phantom{XXXXXX}$,$ \phantom{XXXXXX} $\bigr)^\top$
+          \vspace{2mm}
+
+          3つの成分の合計が $1$ になることの確認：\phantom{XXXXXXXXXXXX}
+          \vspace{4mm}
+        \item $-\log\hat{y}_3 = $ \phantom{XXXXXXXXXXXX} $\approx$ \phantom{XXXXXX}
+          \vspace{4mm}
+        \item （差は「訓練データの正解率 $-$ テストデータの正解率」。）
+          \begin{center}
+            \begin{tabular}{l|c|c|c|c}
+              \hline
+              ネットワーク & 訓練 & テスト & 差（訓練 $-$ テスト） & 分類 \\
+              \hline\hline
+              中間層1個 & $85\%$ & $85.4\%$ & \phantom{XXXXXX} & \phantom{XXXXXXXX} \\
+              中間層4個 & $94\%$ & $84.8\%$ & \phantom{XXXXXX} & \phantom{XXXXXXXX} \\
+              中間層100個 & $100\%$ & $81.7\%$ & \phantom{XXXXXX} & \phantom{XXXXXXXX} \\
+              100個＋重み減衰 & $89\%$ & $89.1\%$ & \phantom{XXXXXX} & \phantom{XXXXXXXX} \\
+              \hline
+            \end{tabular}
+          \end{center}
+          そう分類した理由（4つそれぞれについて）：
+          \vspace{30mm}
+        \item 方法1：\phantom{XXXXXXXXXXXX}\\
+          対応する第6回の考え方：
+          \vspace{16mm}
+
+          方法2：\phantom{XXXXXXXXXXXX}\\
+          対応する第6回の考え方：
+          \vspace{16mm}
+      \end{enumerate}
+    \end{answer}
+
+\end{enumerate}
+
+\newpage
+\section*{LaTeX の書き方（参考）}
+
+第11回の課題で使う数式の書き方をまとめる。
+数式は \verb|$ ... $| で囲む（行の中に書く場合）か、
+\verb|\begin{equation*} ... \end{equation*}| で囲む（1行独立させる場合）。
+
+\begin{center}
+\scriptsize
+\begin{tabular}{l|l}
+\hline
+表示 & 書き方 \\
+\hline\hline
+$\bm{W}^{(1)}$, $\bm{b}^{(1)}$, $\bm{w}^{(2)}$, $b^{(2)}$ & \verb|\bm{W}^{(1)}|, \verb|\bm{b}^{(1)}|, \verb|\bm{w}^{(2)}|, \verb|b^{(2)}| \\
+$\bm{z}^{(1)}$, $\bm{a}^{(1)}$, $z^{(1)}_j$, $a^{(1)}_j$, $w^{(2)}_1$ & \verb|\bm{z}^{(1)}|, \verb|\bm{a}^{(1)}|, \verb|z^{(1)}_j|, \verb|a^{(1)}_j|, \verb|w^{(2)}_1| \\
+$\hat{y}$, $\hat{\bm{y}}$, $\hat{y}_3$ & \verb|\hat{y}|, \verb|\hat{\bm{y}}|, \verb|\hat{y}_3| \\
+$\delta^{(2)}$, $\bm{\delta}^{(1)}$, $\delta^{(1)}_j$ & \verb|\delta^{(2)}|, \verb|\bm{\delta}^{(1)}|, \verb|\delta^{(1)}_j| \\
+$\bm{w}^{(2)\top}\bm{a}^{(1)}$, $\bm{\delta}^{(1)}\bm{x}^\top$ & \verb|\bm{w}^{(2)\top}\bm{a}^{(1)}|, \verb|\bm{\delta}^{(1)}\bm{x}^\top| \\
+$\dfrac{dy}{dx}$, $\dfrac{\partial L}{\partial w}$ & \verb|\frac{dy}{dx}|, \verb|\frac{\partial L}{\partial w}| \\
+$\dfrac{\partial L}{\partial \bm{W}^{(1)}}$, $\dfrac{\partial y}{\partial u_1}\dfrac{du_1}{dx}$ & \verb|\frac{\partial L}{\partial \bm{W}^{(1)}}|, \verb|\frac{\partial y}{\partial u_1}\frac{du_1}{dx}| \\
+$\sigma(z)$, $\sigma'(z)$, $\tanh(z)$, $h'(z)$ & \verb|\sigma(z)|, \verb|\sigma'(z)|, \verb|\tanh(z)|, \verb|h'(z)| \\
+$\dfrac{1}{1 + e^{-z}}$, $e^{-2z}$, $\sqrt{2/n}$, $(2, 1)^\top$ & \verb|\frac{1}{1 + e^{-z}}|, \verb|e^{-2z}|, \verb|\sqrt{2/n}|, \verb|(2, 1)^\top| \\
+$\max(0, z)$, $\log(1 - a)$, $\odot$ & \verb|\max(0, z)|, \verb|\log(1 - a)|, \verb|\odot| \\
+$\begin{pmatrix} 2 \\ 1 \end{pmatrix}$, $\begin{pmatrix} 1 & -1 \end{pmatrix}$ & \verb|\begin{pmatrix} 2 \\ 1 \end{pmatrix}|, \verb|\begin{pmatrix} 1 & -1 \end{pmatrix}| \\
+$\begin{pmatrix} 1 & -1 \\ 0.5 & 0.5 \end{pmatrix}$ & \verb|\begin{pmatrix} 1 & -1 \\ 0.5 & 0.5 \end{pmatrix}| \\
+$\bm{w} \leftarrow \bm{w} - \eta\,\dfrac{\partial L}{\partial \bm{w}}$ & \verb|\bm{w} \leftarrow \bm{w} - \eta\,\frac{\partial L}{\partial \bm{w}}| \\
+$0.25^5$, $10^{-10}$, $0.5 < s < 1.5$ & \verb|0.25^5|, \verb|10^{-10}|, \verb|0.5 < s < 1.5| \\
+$\eta$, $\varepsilon$, $\delta$, $\sigma$ & \verb|\eta|, \verb|\varepsilon|, \verb|\delta|, \verb|\sigma| \\
+$\iff$, $\Longrightarrow$, $\approx$, $\neq$ & \verb|\iff|, \verb|\Longrightarrow|, \verb|\approx|, \verb|\neq| \\
+$\geq$, $\leq$, $\pm$, $\times$, $\cdot$ & \verb|\geq|, \verb|\leq|, \verb|\pm|, \verb|\times|, \verb|\cdot| \\
+\hline
+\end{tabular}
+\end{center}
+
+\noindent
+\textbf{場合分けを書く例}（\verb|cases| を使う）：
+\begin{verbatim}
+\begin{equation*}
+  h(z) = \begin{cases}
+    1 & (z > 0) \\
+    0 & (z \leq 0)
+  \end{cases}
+\end{equation*}
+\end{verbatim}
+表示結果：
+\begin{equation*}
+  h(z) = \begin{cases}
+    1 & (z > 0) \\
+    0 & (z \leq 0)
+  \end{cases}
+\end{equation*}
+
+\noindent
+\textbf{導出で「何をしたか」を右側に書く例}（\verb|&&\text{...}| を使う）：
+\begin{verbatim}
+\begin{align*}
+  \frac{\partial L}{\partial z}
+  &= \frac{\partial L}{\partial a}\cdot\frac{da}{dz}
+    && \text{（連鎖律）} \\
+  &= (a - y)\,\sigma'(z)
+    && \text{（二乗損失の微分）}
+\end{align*}
+\end{verbatim}
+表示結果：
+\begin{align*}
+  \frac{\partial L}{\partial z}
+  &= \frac{\partial L}{\partial a}\cdot\frac{da}{dz}
+    && \text{（連鎖律）} \\
+  &= (a - y)\,\sigma'(z)
+    && \text{（二乗損失の微分）}
+\end{align*}
+
+\noindent
+\textbf{表の書き方}：解答枠の中の表は、\verb|&| で区切られた欄の \verb|\phantom{XXXX}| を自分の答えで置き換える。行の終わりの \verb|\\| は消さないこと。
+
+\noindent
+\textbf{注意}：テンプレート中の \verb|\phantom{XXXX}| は答えを書く空白、\verb|\vspace{...}| は説明を書くための余白である。
+解答を書くときは、これらを自分の答えで置き換えること。
+かっこ書きの小さな説明（「（再掲4の式に…）」など）はヒントであり、消してもよい。
+
+\end{document}
